@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-26T04:57:31Z",
+  "updated": "2026-12-27T18:06:46Z",
   "extensions": [
     {
       "file": "extUpdater.js",
@@ -11,9 +11,9 @@
     {
       "file": "ivLyricsDeviceConnect.js",
       "name": "기기 연결",
-      "version": "1.0.0",
-      "notes": "ivLyrics 전체화면 기기 연결 패널, LocalCast AirPlay 표시",
-      "sha256": "DC33DF928FB5DF549D863196401F8954D4C6FFBA036336C6D18238C0EF037343"
+      "version": "1.0.1",
+      "notes": "오라스튜디오 연결·이 컴퓨터로 전환이 안 되던 문제 수정",
+      "sha256": "22586281BC6CA1C07EA99783C0D7545DE5042E5B9A962D4C570713F7151F617F"
     },
     {
       "file": "ivLyricsFullscreenBridge.js",

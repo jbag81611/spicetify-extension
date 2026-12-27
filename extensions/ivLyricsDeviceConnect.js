@@ -1,7 +1,7 @@
 // NAME: ivLyrics Device Connect
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 전체화면 재생 버튼 줄의 "재생목록에 추가" 버튼을 "기기에 연결하기" 버튼으로 바꾸고, ivLyrics 패널 모양의 기기 목록을 띄움
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 //
 // - ivLyrics 전체화면의 재생 버튼 줄 맨 오른쪽 버튼(재생목록에 추가)을 숨기고 그 자리에 기기 연결 버튼을 둡니다.
 // - 누르면 ivLyrics "현재 곡" 패널과 같은 모양으로 Spotify Connect 기기 목록이 뜹니다.
@@ -129,33 +129,81 @@
         }));
     }
 
+    // LocalCast 보조 프로그램이 켜져 있으면 LocalCast 폴더의 localcast.log 에도 남김 (문제 확인용)
+    function record(msg) {
+        console.log(LOG, msg);
+        fetch("http://127.0.0.1:8765/log", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg: "[기기 연결] " + msg }),
+        }).catch(() => { /* 보조 프로그램이 없으면 무시 */ });
+    }
+
+    // Spotify 기기 창을 열 때처럼 주변 기기를 찾고, 잠든 스피커를 깨움
+    async function discover() {
+        const p = Spicetify.Platform || {};
+        try {
+            if (typeof p.ConnectDiscoveryAPI?.startActiveDiscovery === "function") await p.ConnectDiscoveryAPI.startActiveDiscovery();
+            else await p.ConnectAPI?.updateListOfDevices?.();
+        } catch (e) { console.warn(LOG, "기기 찾기 실패:", e?.message || e); }
+    }
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sameDevice = (d, target) => d.id === target.id || (target.local ? d.local : !d.local && !!target.rawName && d.rawName === target.rawName);
+
+    // 실제로 넘어갈 때까지 기다림
+    async function waitActive(target, ms) {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+            const now = await fetchDevices().catch(() => []);
+            if (now.some((d) => d.active && sameDevice(d, target))) return true;
+            await sleep(250);
+        }
+        return false;
+    }
+
+    // Spotify 기기 창과 같은 명령 사용: 이 컴퓨터로는 "가져오기"(pullToLocalDevice), 다른 기기로는 "보내기"(transferPlayback)
     async function transferTo(device) {
-        const api = getConnectAPI();
+        const p = Spicetify.Platform || {};
+        const mover = p.ConnectTransferAPI;
+        const sender = typeof mover?.transferPlayback === "function" ? mover : p.ConnectAPI;
+        const params = { interactionId: "", pageInstanceId: "" };
         const wasPlaying = !!Spicetify.Player?.isPlaying?.();
-        if (device.source === "connect" && api) {
+        const send = async () => {
+            // 스피커가 깨어나면서 id가 바뀔 수 있어 지금 목록에서 다시 찾음
+            const now = (await fetchDevices().catch(() => [])).find((d) => d.source === "connect" && sameDevice(d, device));
+            await sender.transferPlayback((now || device).id, params);
+        };
+
+        const steps = [];
+        if (device.local && typeof mover?.pullToLocalDevice === "function") {
+            steps.push(["가져오기", 6000, () => mover.pullToLocalDevice(params, "move-playback")]);
+        }
+        if (typeof sender?.transferPlayback === "function") {
+            steps.push(["보내기", 8000, send]);
+            if (!device.local) steps.push(["깨운 뒤 다시 보내기", 8000, async () => { await discover(); await sleep(1000); await send(); }]);
+        }
+        steps.push(["Web API", 6000, async () => {
+            // CosmosAsync는 실패해도 오류를 던지지 않고 {code, error}를 돌려줌
+            const res = await Spicetify.CosmosAsync.get("https://api.spotify.com/v1/me/player/devices");
+            if (res?.code >= 400) throw new Error(`기기 목록 ${res.code}`);
+            const match = (res?.devices || []).find((d) => d.id === device.id || d.name === device.rawName);
+            const put = await Spicetify.CosmosAsync.put("https://api.spotify.com/v1/me/player", { device_ids: [match?.id || device.id], play: wasPlaying });
+            if (put?.code >= 400) throw new Error(`전환 ${put.code}`);
+        }]);
+
+        for (const [name, ms, run] of steps) {
+            const t0 = Date.now();
             try {
-                if (device.local && typeof api.pullToLocal === "function") await api.pullToLocal();
-                else if (typeof api.transferPlayback === "function") await api.transferPlayback(device.id, {});
-                else throw new Error("transferPlayback 없음");
-                // 실제로 넘어갔는지 확인
-                for (let i = 0; i < 8; i++) {
-                    await new Promise((r) => setTimeout(r, 250));
-                    const now = await fetchDevices().catch(() => []);
-                    if (now.some((d) => d.active && (d.id === device.id || (device.local && d.local)))) return true;
+                await run();
+                if (await waitActive(device, ms)) {
+                    record(`${device.name} 전환 성공: ${name} (${Date.now() - t0}ms)`);
+                    return true;
                 }
+                record(`${device.name} 전환 안 됨: ${name} (응답 없음)`);
             } catch (e) {
-                console.warn(LOG, "ConnectAPI 전환 실패, Web API로 재시도:", e?.message || e);
+                record(`${device.name} 전환 오류: ${name} - ${e?.message || e}`);
             }
         }
-        // 대체: Web API (기기 id가 다르면 이름으로 찾음)
-        let targetId = device.id;
-        if (device.source !== "webapi") {
-            const res = await Spicetify.CosmosAsync.get("https://api.spotify.com/v1/me/player/devices").catch(() => null);
-            const match = (res?.devices || []).find((d) => d.id === device.id || d.name === device.rawName);
-            if (match) targetId = match.id;
-        }
-        await Spicetify.CosmosAsync.put("https://api.spotify.com/v1/me/player", { device_ids: [targetId], play: wasPlaying });
-        return true;
+        throw new Error("모든 방법 실패");
     }
 
     // 다른 기기에서 재생 중인지 (버튼 초록색 표시용)
@@ -240,7 +288,7 @@
 
         useEffect(() => {
             load();
-            try { getConnectAPI()?.discoverDevices?.(); } catch (e) { /* ignore */ }
+            discover().then(load);
             const timer = setInterval(load, 3000);
             // LocalCast 상태는 자주 확인 (AirPlay 시작/종료가 바로 보이게)
             const lcTimer = setInterval(() => {
@@ -302,7 +350,7 @@
                 ),
                 h("button", {
                     type: "button", className: "ivl-tb-icon-btn", "aria-label": "새로고침", title: "새로고침",
-                    onClick: () => { try { getConnectAPI()?.discoverDevices?.(); } catch (e) { /* ignore */ } load(); },
+                    onClick: () => { load(); discover().then(load); },
                 }, h(Glyph, { name: "refresh", size: 16 })),
                 h("button", {
                     type: "button", className: "ivl-tb-icon-btn", "aria-label": t("buttons.close", "닫기"), title: t("buttons.close", "닫기"),

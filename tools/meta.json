@@ -5,7 +5,7 @@
   },
   "ivLyricsDeviceConnect.js": {
     "name": "기기 연결",
-    "notes": "ivLyrics 전체화면 기기 연결 패널, LocalCast AirPlay 표시"
+    "notes": "오라스튜디오 연결·이 컴퓨터로 전환이 안 되던 문제 수정"
   },
   "ivLyricsFullscreenBridge.js": {
     "name": "전체화면 연동",
