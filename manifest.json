@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T14:35:34Z",
+  "updated": "2026-12-28T16:26:54Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -56,6 +56,13 @@
       "version": "1.2.1",
       "notes": "후리가나 읽기 보정 (二人→ふたり 등)",
       "sha256": "8DBA43DFEA3F1F05041DEEA67BB8D24C8260B427125635669B513E9CA3C0F3AA"
+    },
+    {
+      "file": "ivLyricsHanja.js",
+      "name": "한자 정보",
+      "version": "1.0.0",
+      "notes": "ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을 보여 줌",
+      "sha256": "C620BF1AAEA273505DD963054811A4F9E4183FB21FEE99FBBFDFEF61CE3D62FD"
     },
     {
       "file": "ivLyricsHideCredits.js",

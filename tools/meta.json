@@ -53,5 +53,9 @@
   "ivLyricsDeviceDelay.js": {
     "name": "기기별 싱크",
     "notes": "스피커마다 소리 늦는 만큼 가사 싱크를 따로 기억"
+  },
+  "ivLyricsHanja.js": {
+    "name": "한자 정보",
+    "notes": "ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을 보여 줌"
   }
 }
