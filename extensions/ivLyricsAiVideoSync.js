@@ -1,7 +1,7 @@
 // NAME: ivLyrics AI Video Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바(영상)에 "AI로 조절하기" 버튼을 추가해 영상 배경 시작 지점을 자동으로 맞춤
-// VERSION: 1.2.0
+// VERSION: 1.3.0
 //
 // 원리
 //  - Gemini가 지금 나오는 유튜브 영상을 직접 듣고 가사 줄마다 "영상의 몇 분 몇 초에 부르는지"를 알려줍니다.
@@ -9,7 +9,9 @@
 //    한 번 전체를 듣고, 짧은 구간 3곳을 입모양 위주로 자세히 다시 봐서 다듬습니다. 중간에 대사·간주가 끼어든 뮤비는 그 부분을 건너뛰게 합니다.
 //  - "입이 빨라요 / 입이 늦어요": 눈으로 보면서 누르면 폭을 반씩 줄여 가며 0.05초 단위까지 맞춥니다.
 //  - ivLyrics는 영상이 0.5초까지 어긋나도 그냥 두므로, 재생 속도를 아주 살짝 바꿔 0.03초 안쪽으로 계속 붙여 둡니다. (끊김 없음)
-//  - AI는 버튼을 눌렀을 때만 동작하고, 결과는 이 컴퓨터에만(현재 곡 + 현재 영상) 저장됩니다.
+//  - AI로 맞춘 적 없는 곡은 8초쯤 들으면 처음 한 번만 자동으로 맞춥니다. 그 뒤로는 버튼을 눌렀을 때만 동작합니다.
+//    (직접 영상을 고르거나 입모양을 맞춘 곡, 뮤비가 아니라서 앨범커버로 바뀌는 곡은 자동으로 하지 않음)
+//  - 결과는 이 컴퓨터에만(현재 곡 + 현재 영상) 저장됩니다.
 //  - 모두가 이 시점을 쓰게 하려면 옆에 생기는 "모두에게 공유"를 두 번 누르면 됩니다. (ivLyrics 커뮤니티에 등록)
 //
 // 필요한 것: ivLyrics 설정의 AI에 등록된 Google Gemini API 키 (유튜브 영상을 들을 수 있는 AI가 Gemini뿐)
@@ -26,6 +28,7 @@
 
     const LOG = "[AI 영상 싱크]";
     const DONE_KEY = "ivl-ai-video-sync:done";
+    const TRIED_KEY = "ivl-ai-video-sync:tried";
     let job = null; // { uri, videoId, controller }
 
     // ---------- 공통 ----------
@@ -45,7 +48,18 @@
         } catch (e) { /* 아래로 */ }
         Spicetify.showNotification?.(text, kind === "error");
     }
+    // 자동으로 이미 해 본 곡 (실패했어도 다시 하지 않음)
+    const readTried = () => { try { return JSON.parse(localStorage.getItem(TRIED_KEY)) || {}; } catch (e) { return {}; } };
+    function markTried(key) {
+        const all = readTried();
+        delete all[key];
+        all[key] = 1;
+        const keys = Object.keys(all);
+        keys.slice(0, Math.max(0, keys.length - 3000)).forEach((k) => delete all[k]);
+        try { localStorage.setItem(TRIED_KEY, JSON.stringify(all)); } catch (e) { /* 무시 */ }
+    }
     class Fail extends Error {}
+    class Busy extends Fail {} // 사용량 초과·서버 문제처럼 나중에 다시 하면 될 수 있는 실패
     // LocalCast 보조 프로그램이 켜져 있으면 C:\\LocalCast\\localcast.log에 남김 (문제 생겼을 때 확인용)
     function record(msg) {
         console.log(LOG, msg);
@@ -122,6 +136,7 @@
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok) {
+                if (job) { job.tokensIn = (job.tokensIn || 0) + (data.usageMetadata?.promptTokenCount || 0); job.tokensOut = (job.tokensOut || 0) + (data.usageMetadata?.candidatesTokenCount || 0) + (data.usageMetadata?.thoughtsTokenCount || 0); }
                 const text = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
                 return JSON.parse(text.replace(/^```(?:json)?|```$/gm, "").trim());
             }
@@ -129,8 +144,10 @@
             console.warn(LOG, "Gemini", last);
             if (res.status !== 429 && res.status !== 403) break;
         }
-        if (/api key/i.test(last)) throw new Fail("ivLyrics에 넣은 Gemini API 키가 맞지 않아요.");
-        throw new Fail(/^429/.test(last) ? "Gemini 사용량을 다 썼어요. 잠시 뒤에 다시 눌러 주세요." : "Gemini가 이 영상을 볼 수 없었어요. (비공개·연령 제한 영상이거나 모델이 영상을 지원하지 않음)");
+        if (/api key/i.test(last)) throw new Busy("ivLyrics에 넣은 Gemini API 키가 맞지 않아요.");
+        if (/^5/.test(last)) throw new Busy("Gemini 서버가 바빠요. 잠시 뒤에 다시 눌러 주세요.");
+        if (/^429/.test(last)) throw new Busy("Gemini 사용량을 다 썼어요. 잠시 뒤에 다시 눌러 주세요.");
+        throw new Fail("Gemini가 이 영상을 볼 수 없었어요. (비공개·연령 제한 영상이거나 모델이 영상을 지원하지 않음)");
     }
     function parseTime(v) {
         const p = String(v ?? "").trim().split(":").map(Number);
@@ -226,7 +243,8 @@ Listen to the audio only; ignore on-screen text. Always give tenths of a second.
 Return JSON only: {"lines":[{"i":0,"t":"MM:SS.s"}]}
 
 ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
-        const out = await askGemini(video.youtubeVideoId, prompt, signal);
+        let out = await askGemini(video.youtubeVideoId, prompt, signal);
+        if (!toTimes(out?.lines).length) out = await askGemini(video.youtubeVideoId, prompt, signal); // 가끔 빈 답이 와서 한 번만 더 물어봄
         const diffs = toTimes(out?.lines).filter((r) => lines[r.i]).map((r) => ({ i: r.i, v: r.t - lines[r.i].t, w: 1 }));
         const best = diffs.length ? densest(diffs, 1400) : null;
         const info = `${track.title} / ${video.youtubeVideoId} / 곡 ${Math.round(track.duration / 1000)}초 영상 ${Math.round(video.videoDurationSeconds || 0)}초`;
@@ -458,8 +476,8 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
     }
     setInterval(() => { unfreeze().catch((e) => console.warn(LOG, e)); try { watchStill(); } catch (e) { /* 무시 */ } }, 1000);
 
-    async function run() {
-        if (job) { job.controller.abort(); return; }
+    async function run({ auto = false } = {}) {
+        if (job) { if (!auto) job.controller.abort(); return; }
         const track = readTrack();
         const video = readVideo();
         if (!track || !video) return toast("error", "가사와 영상이 다 뜬 뒤에 눌러 주세요.");
@@ -481,11 +499,19 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
             await apply(video, start, skips);
             tune = null;
             markDone(video, start);
+            markTried(doneKey(video));
+            record(`${auto ? "자동으로 " : ""}맞춤: ${track.title} / 첫 가사 = 영상 ${start}초 / 토큰 입력 ${mine.tokensIn || 0} 출력 ${mine.tokensOut || 0}`);
+            if (auto) return toast("success", "이 곡의 영상 싱크를 자동으로 맞췄어요.");
             const at = `${Math.floor(start / 60)}:${(start % 60).toFixed(1).padStart(4, "0")}`;
             toast("success", `영상 싱크를 맞췄어요. (첫 가사 = 영상 ${at}, ${matched}줄 확인)${skips.length ? " 중간에 끼어든 부분은 건너뛰게 했어요." : ""}${broken ? " 중간에 편집이 다른 영상이라 뒷부분은 어긋날 수 있어요." : ""}`);
         } catch (e) {
-            if (mine.skipped) { /* 곡이 바뀌어서 조용히 멈춤 */ }
-            else if (controller.signal.aborted) toast(mine.timedOut ? "error" : "success", mine.timedOut ? "너무 오래 걸려서 멈췄어요." : "영상 싱크 조절을 취소했어요.");
+            if (mine.skipped) { /* 곡이 바뀌어서 조용히 멈춤. 다음에 들을 때 다시 함 */ }
+            else if (auto) {
+                record(`자동 맞춤 실패: ${track.title} / ${mine.timedOut ? "시간 초과" : controller.signal.aborted ? "취소함" : e?.message || e}`);
+                later.add(doneKey(video));
+                if (e instanceof Busy) pauseUntil = Date.now() + 10 * 60000;
+                else if ((e instanceof Fail || controller.signal.aborted) && !mine.timedOut) markTried(doneKey(video));
+            } else if (controller.signal.aborted) toast(mine.timedOut ? "error" : "success", mine.timedOut ? "너무 오래 걸려서 멈췄어요." : "영상 싱크 조절을 취소했어요.");
             else {
                 console.warn(LOG, e);
                 toast("error", e instanceof Fail ? e.message : "영상 싱크를 맞추지 못했어요.");
@@ -496,6 +522,42 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
             refresh();
         }
     }
+
+    // ---------- 처음 듣는 곡은 자동으로 한 번 ----------
+    const later = new Set(); // 이번 실행 동안은 다시 안 함
+    let pauseUntil = 0;
+    let heard = { key: "", seconds: 0 };
+    const readList = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+    // "뮤비만" 확장이 앨범커버로 바꿀 영상이면 맞출 필요가 없음. 아직 판단 중이면 null
+    function worthIt(video) {
+        const off = readList("jihoon-ext:off");
+        if (!window.__ivlMvOnlyLoaded || localStorage.getItem("ivl-mv-only:enabled") === "0" || (Array.isArray(off) && off.includes("ivLyricsMvOnly.js"))) return true;
+        const kind = readList("ivl-mv-only:kinds")[video.youtubeVideoId];
+        if (!kind) return heard.seconds > 25 ? true : null;
+        return kind === "mv" || Object.keys(readList("ivl-mv-only:keep")).some((k) => k.includes(video.youtubeVideoId));
+    }
+    async function autoTick() {
+        const video = readVideo();
+        if (!video || job || Date.now() < pauseUntil) return;
+        const key = doneKey(video);
+        if (heard.key !== key) heard = { key, seconds: 0 };
+        if (later.has(key) || video.playerReady !== true || !getPlayer() || Spicetify.Player.isPlaying?.() === false) return;
+        heard.seconds++;
+        if (heard.seconds < 8) return; // 넘기면서 듣는 곡은 건너뜀
+        if (key in readDone() || key in readTried()) { later.add(key); return; }
+        const worth = worthIt(video);
+        if (worth === false) later.add(key);
+        if (!worth || !geminiConfig().keys.length) return;
+        const track = readTrack();
+        if (!track || track.lines.length < 4) return;
+        // 가사 싱크를 먼저 맞추고 나서
+        if (window.__ivlAiLyricSync?.settled && !window.__ivlAiLyricSync.settled(track.uri) && heard.seconds < 60) return;
+        const saved = await readSaved(track.uri).catch(() => null);
+        if (saved) { later.add(key); return; } // 직접 고르거나 맞춘 영상
+        const now = readVideo();
+        if (!job && now && doneKey(now) === key) await run({ auto: true });
+    }
+    setInterval(() => { autoTick().catch((e) => console.warn(LOG, e)); }, 1000);
 
     // ---------- 하단 바 버튼 ----------
     const style = document.createElement("style");
@@ -578,5 +640,5 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         setTimeout(() => share.removeAttribute("data-ivl-confirm"), 4000);
     }, true);
 
-    window.__ivlAiVideoSync = { run, nudge, targetTime, splitParts, blend, getFollow: () => follow, findShift, readTrack, readVideo };
+    window.__ivlAiVideoSync = { run, autoTick, nudge, targetTime, splitParts, blend, getFollow: () => follow, findShift, readTrack, readVideo };
 })();

@@ -40,11 +40,11 @@
   },
   "ivLyricsAiLyricSync.js": {
     "name": "AI 가사 싱크",
-    "notes": "AI가 가사 줄마다 노래 시간을 맞춰 줌"
+    "notes": "AI로 맞춘 적 없는 곡은 처음 한 번 가사 싱크를 자동으로 맞춤"
   },
   "ivLyricsAiVideoSync.js": {
     "name": "AI 영상 싱크",
-    "notes": "AI가 유튜브 영상을 노래와 입모양에 맞춰 줌"
+    "notes": "AI로 맞춘 적 없는 곡은 처음 한 번 영상 싱크를 자동으로 맞춤"
   },
   "ivLyricsMvOnly.js": {
     "name": "뮤비 아니면 앨범커버",

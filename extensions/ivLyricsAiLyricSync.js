@@ -1,14 +1,16 @@
 // NAME: ivLyrics AI Lyric Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바에 "AI로 조절하기" 버튼을 추가해 현재 곡의 가사 싱크를 자동으로 맞춤
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 //
 // 원리
 //  1. 지금 보이는 가사의 시작 시각을 Spotify 공식 가사, LRCLIB에 올라온 같은 길이의 가사들과 줄 단위로 비교합니다.
 //     여러 가사가 같은 차이를 가리키면 그 값을 씁니다.
 //  2. 비교할 가사가 없거나 서로 말이 다르면, 곡과 길이가 같은 유튜브 영상이 떠 있을 때
 //     Gemini에게 직접 듣게 해서 맞춥니다. (ivLyrics에 등록된 Gemini 키를 그대로 사용)
-//  - 버튼을 눌렀을 때만 동작하고, 결과는 ivLyrics의 "곡별 싱크"에만 저장됩니다. (전체 싱크는 안 건드림)
+//  - AI로 맞춘 적 없는 곡은 처음 한 번만 자동으로 맞춥니다. 확실할 때만 바꾸고, 그 뒤로는 버튼을 눌렀을 때만 동작합니다.
+//    (직접 싱크를 바꿔 둔 곡과 로컬 파일은 자동으로 하지 않음)
+//  - 결과는 ivLyrics의 "곡별 싱크"에만 저장됩니다. (전체 싱크는 안 건드림)
 
 (function ivLyricsAiLyricSync() {
     // "확장 관리" 창에서 껐으면 실행하지 않음
@@ -22,6 +24,7 @@
 
     const LOG = "[AI 가사 싱크]";
     const DONE_KEY = "ivl-ai-lyric-sync:done";
+    const TRIED_KEY = "ivl-ai-lyric-sync:tried";
     const MAX_SHIFT = 6000; // 이보다 많이 어긋난 건 다른 버전 가사로 보고 무시
     let job = null; // { uri, controller }
 
@@ -42,7 +45,22 @@
         } catch (e) { /* 아래로 */ }
         Spicetify.showNotification?.(text, kind === "error");
     }
+    // 자동으로 이미 해 본 곡 (실패했어도 다시 하지 않음)
+    const readTried = () => { try { return JSON.parse(localStorage.getItem(TRIED_KEY)) || {}; } catch (e) { return {}; } };
+    function markTried(key) {
+        const all = readTried();
+        delete all[key];
+        all[key] = 1;
+        const keys = Object.keys(all);
+        keys.slice(0, Math.max(0, keys.length - 3000)).forEach((k) => delete all[k]);
+        try { localStorage.setItem(TRIED_KEY, JSON.stringify(all)); } catch (e) { /* 무시 */ }
+    }
     class Fail extends Error {}
+    class Busy extends Fail {} // 사용량 초과·서버 문제처럼 나중에 다시 하면 될 수 있는 실패
+    function record(msg) {
+        console.log(LOG, msg);
+        fetch("http://127.0.0.1:8765/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg: `${LOG} ${msg}` }) }).catch(() => { /* 보조 프로그램이 없으면 무시 */ });
+    }
 
     // ---------- 현재 곡과 가사 ----------
     function plainText(line) {
@@ -206,8 +224,10 @@
             console.warn(LOG, "Gemini", last);
             if (res.status !== 429 && res.status !== 403) break;
         }
-        if (/api key/i.test(last)) throw new Fail("ivLyrics에 넣은 Gemini API 키가 맞지 않아요.");
-        throw new Fail(/^429/.test(last) ? "Gemini 사용량을 다 썼어요. 잠시 뒤에 다시 눌러 주세요." : "Gemini가 이 영상을 듣지 못했어요.");
+        if (/api key/i.test(last)) throw new Busy("ivLyrics에 넣은 Gemini API 키가 맞지 않아요.");
+        if (/^5/.test(last)) throw new Busy("Gemini 서버가 바빠요. 잠시 뒤에 다시 눌러 주세요.");
+        if (/^429/.test(last)) throw new Busy("Gemini 사용량을 다 썼어요. 잠시 뒤에 다시 눌러 주세요.");
+        throw new Fail("Gemini가 이 영상을 듣지 못했어요.");
     }
     function parseTime(v) {
         const p = String(v ?? "").trim().split(":").map(Number);
@@ -262,13 +282,13 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         if (heard != null) {
             // 귀로 들은 값은 0.5초쯤 흔들리므로, 근처에 비교 결과가 있으면 그쪽이 더 정확함
             const near = results.filter((r) => r.exact && Math.abs(r.v - heard) <= 700).sort((a, b) => Math.abs(a.v - heard) - Math.abs(b.v - heard))[0];
-            return { offset: near ? near.v : heard, how: near ? "Gemini가 듣고 확인" : "Gemini가 직접 들음 (0.5초쯤 오차 가능)" };
+            return { offset: near ? near.v : heard, unsure: !near && Math.abs(heard) < 700, how: near ? "Gemini가 듣고 확인" : "Gemini가 직접 들음 (0.5초쯤 오차 가능)" };
         }
-        if (best) return { offset: median(best.items.map((x) => x.v)), how: "비교할 가사가 적어 정확하지 않을 수 있음" };
+        if (best) return { offset: median(best.items.map((x) => x.v)), unsure: true, how: "비교할 가사가 적어 정확하지 않을 수 있음" };
         throw new Fail("비교할 가사를 찾지 못해서 그대로 뒀어요.");
     }
-    async function run() {
-        if (job) { job.controller.abort(); return; }
+    async function run({ auto = false } = {}) {
+        if (job) { if (!auto) job.controller.abort(); return; }
         const track = readTrack();
         if (!track) return toast("error", "가사가 다 뜬 뒤에 눌러 주세요.");
         if (track.lines.length < 4) return toast("error", "싱크가 있는 가사가 아니라서 조절할 수 없어요.");
@@ -280,17 +300,26 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         const mine = job;
         refresh();
         try {
-            const { offset, how } = await findOffset(track, controller.signal);
+            const { offset, how, unsure } = await findOffset(track, controller.signal);
             if (controller.signal.aborted) throw new Error("aborted");
+            if (auto && unsure) throw new Fail(`확실하지 않아서 그대로 둠 (${Math.round(offset)}ms, ${how})`);
             const value = Math.round(offset / 10) * 10 || 0;
             const before = Number(await store.getOffset?.(track.uri)) || 0;
             store.queueOffset(track.uri, value);
             markDone(track.uri, value);
+            markTried(track.uri);
+            record(`${auto ? "자동으로 " : ""}맞춤: ${track.title} / ${before} → ${value}ms (${how})`);
+            if (auto && Math.abs(before - value) < 20) return;
             if (Math.abs(before - value) < 20) return toast("success", `이미 잘 맞는 싱크예요. (${how})`);
-            toast("success", `가사 싱크를 ${value > 0 ? "+" : ""}${value}ms로 맞췄어요. (${how})`);
+            toast("success", `가사 싱크를 ${auto ? "자동으로 " : ""}${value > 0 ? "+" : ""}${value}ms로 맞췄어요. (${how})`);
         } catch (e) {
-            if (mine.skipped) { /* 곡이 바뀌어서 조용히 멈춤 */ }
-            else if (controller.signal.aborted) toast(mine.timedOut ? "error" : "success", mine.timedOut ? "너무 오래 걸려서 멈췄어요." : "가사 싱크 조절을 취소했어요.");
+            if (mine.skipped) { /* 곡이 바뀌어서 조용히 멈춤. 다음에 들을 때 다시 함 */ }
+            else if (auto) {
+                record(`자동 맞춤 안 함: ${track.title} / ${mine.timedOut ? "시간 초과" : controller.signal.aborted ? "취소함" : e?.message || e}`);
+                later.add(track.uri);
+                if (e instanceof Busy) pauseUntil = Date.now() + 10 * 60000;
+                else if ((e instanceof Fail || controller.signal.aborted) && !mine.timedOut) markTried(track.uri);
+            } else if (controller.signal.aborted) toast(mine.timedOut ? "error" : "success", mine.timedOut ? "너무 오래 걸려서 멈췄어요." : "가사 싱크 조절을 취소했어요.");
             else {
                 console.warn(LOG, e);
                 toast("error", e instanceof Fail ? e.message : "가사 싱크를 맞추지 못했어요.");
@@ -301,6 +330,27 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
             refresh();
         }
     }
+
+    // ---------- 처음 듣는 곡은 자동으로 한 번 ----------
+    const later = new Set(); // 이번 실행 동안은 다시 안 함
+    let pauseUntil = 0;
+    let heard = { uri: "", seconds: 0 };
+    const finished = (uri) => later.has(uri) || uri in readDone() || uri in readTried() || !uri.startsWith("spotify:track:");
+    async function autoTick() {
+        const uri = Spicetify.Player.data?.item?.uri || "";
+        if (heard.uri !== uri) heard = { uri, seconds: 0 };
+        if (!uri || job || Date.now() < pauseUntil || later.has(uri) || Spicetify.Player.isPlaying?.() === false) return;
+        const track = readTrack();
+        if (!track || track.lines.length < 4 || !window.TrackSyncDB?.queueOffset) return;
+        heard.seconds++;
+        if (heard.seconds < 6) return; // 넘기면서 듣는 곡은 건너뜀
+        if (finished(uri)) { later.add(uri); return; }
+        if (Number(await window.TrackSyncDB.getOffset?.(uri))) { later.add(uri); return; } // 직접 맞춰 둔 곡
+        if (!job && Spicetify.Player.data?.item?.uri === uri) await run({ auto: true });
+    }
+    setInterval(() => { autoTick().catch((e) => console.warn(LOG, e)); }, 1000);
+    // 영상 싱크가 차례를 기다릴 때 씀
+    const settled = (uri) => !job && (finished(uri) || Date.now() < pauseUntil);
 
     // ---------- 하단 바 버튼 ----------
     const style = document.createElement("style");
@@ -348,5 +398,5 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         setTimeout(refresh, 50);
     });
 
-    window.__ivlAiLyricSync = { run, compare, parseLrc, densest, findOffset, readTrack };
+    window.__ivlAiLyricSync = { run, autoTick, settled, compare, parseLrc, densest, findOffset, readTrack };
 })();
