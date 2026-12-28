@@ -1,7 +1,7 @@
 // NAME: ivLyrics AI Video Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바(영상)에 "AI로 조절하기" 버튼을 추가해 영상 배경 시작 지점을 자동으로 맞춤
-// VERSION: 1.1.0
+// VERSION: 1.1.1
 //
 // 원리
 //  - Gemini가 지금 나오는 유튜브 영상을 직접 듣고 가사 줄마다 "영상의 몇 분 몇 초에 부르는지"를 알려줍니다.
@@ -69,7 +69,13 @@
     function readVideo() {
         const video = window.ivLyricsActiveCommunityVideoInfo;
         const uri = Spicetify.Player.data?.item?.uri;
-        return uri && video?.trackUri === uri && video.youtubeVideoId ? video : null;
+        if (!uri || video?.trackUri !== uri || !video.youtubeVideoId) return null;
+        // ivLyrics가 영상 길이를 비워 두는 경우가 있어서 플레이어에서 직접 읽음
+        if (!(Number(video.videoDurationSeconds) > 0)) {
+            const length = Number(getPlayer()?.getDuration?.()) || 0;
+            if (length > 0) return { ...video, videoDurationSeconds: length };
+        }
+        return video;
     }
     function readTrack() {
         const item = Spicetify.Player.data?.item;

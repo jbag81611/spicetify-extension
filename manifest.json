@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T07:44:09Z",
+  "updated": "2026-12-28T12:43:41Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -18,16 +18,16 @@
     {
       "file": "ivLyricsAiLyricSync.js",
       "name": "AI 가사 싱크",
-      "version": "1.0.0",
-      "notes": "하단 싱크 바에 'AI로 조절하기' 추가 (누른 곡만 가사 싱크 자동 조절)",
-      "sha256": "E59C1F4F108594DCBE69316457BF8A8D47CBFA52F6EA5AC019409443F682D257"
+      "version": "1.0.1",
+      "notes": "유튜브 영상 길이를 못 읽던 문제 수정",
+      "sha256": "B2F4B488B333D01D5F1A31C7CB30EDF93C1896F47902CA492DFA820FF868A9A9"
     },
     {
       "file": "ivLyricsAiVideoSync.js",
       "name": "AI 영상 싱크",
-      "version": "1.1.0",
-      "notes": "입모양 싱크 강화: AI가 입모양 구간을 다시 보고, 영상을 0.03초 안쪽으로 붙여 두고, '입이 빨라요/늦어요' 버튼 추가",
-      "sha256": "2586AF30DAD0B19A67D6A08B2289FEEDDFCFA405206511AE2667509D915A2BE6"
+      "version": "1.1.1",
+      "notes": "유튜브 영상 길이를 못 읽던 문제 수정 (노래와 길이가 같은 영상은 더 정확하게 맞음)",
+      "sha256": "3259AB0F1B0D4D276F91D060CB1C85E362878BA84CC1445523C3CC3E89CE56F2"
     },
     {
       "file": "ivLyricsDeviceConnect.js",
@@ -35,6 +35,13 @@
       "version": "1.0.1",
       "notes": "오라스튜디오 연결·이 컴퓨터로 전환이 안 되던 문제 수정",
       "sha256": "22586281BC6CA1C07EA99783C0D7545DE5042E5B9A962D4C570713F7151F617F"
+    },
+    {
+      "file": "ivLyricsDeviceDelay.js",
+      "name": "기기별 싱크",
+      "version": "1.0.0",
+      "notes": "컴퓨터와 오라스튜디오의 소리 지연을 따로 기억해서 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈",
+      "sha256": "4813F3E81AEBB5956CEB9EA7D6C9BD79ADB49D10F6A5AF7CD7CEC7950601F321"
     },
     {
       "file": "ivLyricsFullscreenBridge.js",
@@ -67,9 +74,9 @@
     {
       "file": "ivLyricsMvOnly.js",
       "name": "뮤비 아니면 앨범커버",
-      "version": "1.0.1",
-      "notes": "앨범커버로 바뀌기 전 10초 동안 영상이 멈추지 않고 재생되게 수정 (실제 재생된 시간만 셈)",
-      "sha256": "BAD638216EA50B80C763EFF3E624AE87D3C9C31396E06F3FBAC205EE2CEA3F7D"
+      "version": "1.0.2",
+      "notes": "유튜브 영상 길이를 못 읽던 문제 수정",
+      "sha256": "84DAAB129D2AF9957394563FF19D7DD1381381B48E9321675A25BB114F01A0A1"
     },
     {
       "file": "localcast.js",

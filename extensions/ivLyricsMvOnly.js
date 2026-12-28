@@ -1,7 +1,7 @@
 // NAME: ivLyrics MV Only
 // AUTHOR: 지훈
 // DESCRIPTION: 영상 배경이 뮤비가 아니면(앨범커버만 나오는 영상, 가사 영상, 엉뚱한 영상 등) 10초 뒤 그 곡만 앨범커버 배경으로 바꿈
-// VERSION: 1.0.1
+// VERSION: 1.0.2
 //
 // 동작
 //  - 영상은 먼저 그대로 틀고, 뮤비가 아니라고 판단되면 위쪽에 10초 카운트다운 동그라미를 띄웁니다.
@@ -131,7 +131,7 @@
     }
     async function judgeByGemini(track, video, meta, signal) {
         const { keys, model, base } = geminiConfig();
-        const duration = Number(video.videoDurationSeconds) || 0;
+        const duration = Number(video.videoDurationSeconds) || Number(window.YT?.get?.(document.querySelector('.lyrics-lyricsContainer-LyricsContainer iframe[src*="youtube"]')?.id)?.getDuration?.()) || 0;
         const from = Math.max(0, Math.floor(duration * 0.35));
         const part = { file_data: { file_uri: `https://www.youtube.com/watch?v=${video.youtubeVideoId}` } };
         if (duration > 60) part.video_metadata = { start_offset: `${from}s`, end_offset: `${from + 30}s` };
