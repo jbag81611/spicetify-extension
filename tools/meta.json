@@ -29,7 +29,7 @@
   },
   "localcast.js": {
     "name": "LocalCast",
-    "notes": "'LocalCast 설정' 메뉴에 로고 추가"
+    "notes": "'LocalCast 설정' 메뉴 로고를 상단 LocalCast 버튼과 같은 것으로 바꿈"
   },
   "packages": {
     "localcast": {

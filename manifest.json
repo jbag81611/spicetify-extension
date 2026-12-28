@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T14:29:06Z",
+  "updated": "2026-12-28T14:30:16Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -81,9 +81,9 @@
     {
       "file": "localcast.js",
       "name": "LocalCast",
-      "version": "52.9",
-      "notes": "'LocalCast 설정' 메뉴에 로고 추가",
-      "sha256": "F15AE00923E756A25AF29442FD60E3336919C7CDBCA8F753416EAAE9EA8448E4"
+      "version": "52.10",
+      "notes": "'LocalCast 설정' 메뉴 로고를 상단 LocalCast 버튼과 같은 것으로 바꿈",
+      "sha256": "410796E4E96D4BCD2FC69B1E27B65693B4BC634AAADDECBAAB7BB5DD3E122224"
     }
   ],
   "packages": [
@@ -152,8 +152,8 @@
         },
         {
           "path": "localcast.js",
-          "sha256": "F15AE00923E756A25AF29442FD60E3336919C7CDBCA8F753416EAAE9EA8448E4",
-          "size": 135756
+          "sha256": "410796E4E96D4BCD2FC69B1E27B65693B4BC634AAADDECBAAB7BB5DD3E122224",
+          "size": 135629
         },
         {
           "path": "localcast_helper.py",
