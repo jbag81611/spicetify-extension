@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-28T13:08:37Z",
+  "updated": "2026-12-28T13:10:48Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "notes": "실제 오라로 원인을 찾아 새로 만듦(2.0.1 감지 보강): 곡을 건너뛰지 않고, 미리 넘기지도 않고 연결 표시만 바로잡음",
-      "sha256": "C8DDE1899A8E6245A7867D36574BEA234CAB66758F504BA21398E4ECB1D37576"
+      "sha256": "EB33D1C02ED7D7CBB66512D515DE8BB73ED1F1901336E04587F7D7EA32F713B6"
     },
     {
       "file": "extUpdater.js",

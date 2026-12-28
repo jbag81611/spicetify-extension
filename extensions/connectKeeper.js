@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.0.1
+// VERSION: 2.0.2
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -66,11 +66,14 @@
         if (speaker) seen = { ...(seen || {}), id: speaker.id, name: speaker.name, at: now };
         if (!seen) return;
         const changed = song && seen.key !== song.key;
+        // 처음으로 자동재생에 들어가는 순간. 0.4~0.5초 뒤 화면이 스피커를 놓기 전에 위치를 보내 둠
+        if (changed && speaker && seen.key && seen.provider !== "autoplay" && song.provider === "autoplay" && !song.paused) prevent(song);
         if (changed) {
             seen.key = song.key;
             // 막 바뀐 순간에는 위치나 길이가 아직 엉뚱할 수 있으므로 말이 되는 값만 씀
             seen.startedAt = !song.bad && song.dur > 0 && song.pos <= song.dur ? now - song.pos : now;
             seen.changedAt = now;
+            seen.provider = song.provider;
         } else if (song && speaker && !song.bad && !song.paused && song.dur > 0 && song.pos <= song.dur) {
             seen.startedAt = now - song.pos;
         }
@@ -91,20 +94,18 @@
             return true;
         },
         async 직접(target, ms) {
-            const from = /^[0-9a-f]{40}$/i.test(devices().local?.id || "") ? devices().local.id : target.id;
-            const url = `https://spclient.wg.spotify.com/connect-state/v1/player/command/from/${from}/to/${target.id}`;
-            const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-            const body = { command: { endpoint: "seek_to", value: ms, logging_params: { command_id: id } } };
-            let status;
-            try { status = statusOf(await Spicetify.CosmosAsync.post(url, body)); } catch (e) { status = `오류 ${e?.message || e}`; }
-            if (typeof status === "number" && status < 300) return true;
-            const first = status;
-            if (token()) {
-                const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-                if (res.ok) return true;
-                status = res.status;
+            const body = { command: { endpoint: "seek_to", value: ms, logging_params: { command_id: [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("") } } };
+            const tried = [];
+            for (const host of ["spclient.wg.spotify.com", "gae2-spclient.spotify.com", "guc3-spclient.spotify.com"]) {
+                const url = `https://${host}/connect-state/v1/player/command/from/${target.id}/to/${target.id}`;
+                if (!token()) { tried.push("토큰 없음"); break; }
+                try {
+                    const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+                    if (res.ok) return true;
+                    tried.push(`${host.split(".")[0]} ${res.status} ${(await res.text()).slice(0, 80)}`);
+                } catch (e) { tried.push(`${host.split(".")[0]} ${e?.message || e}`); }
             }
-            throw new Error(`${first}/${status}`);
+            throw new Error(tried.join("; "));
         },
         async 웹(target, ms) {
             const res = await Spicetify.CosmosAsync.put(`https://api.spotify.com/v1/me/player/seek?position_ms=${ms}&device_id=${target.id}`);
@@ -114,6 +115,21 @@
         },
     };
     const healthy = () => { const p = playback(); return !!devices().speaker && !!p && !p.bad && !p.paused; };
+
+    // 자동재생 첫 곡: 스피커가 틀린 시각을 보고하는 때를 사이에 두고 두 번 보냄
+    async function prevent(song) {
+        const began = Date.now(), base = Math.max(0, Math.min(2000, song.pos)), notes = [];
+        for (const at of [0, 300]) {
+            await wait(Math.max(0, began + at - Date.now()));
+            if (!devices().speaker) { notes.push(`${at}ms엔 이미 놓음`); break; }
+            const ms = Math.round(base + Date.now() - began + REACH_MS);
+            const t0 = Date.now();
+            try { await platform().PlayerAPI.seekTo(ms); notes.push(`${ms}ms 보냄(${Date.now() - t0}ms 걸림)`); } catch (e) { notes.push(`실패 ${e?.message || e}`); }
+        }
+        await wait(3500);
+        const p = playback();
+        record(`첫 자동재생 곡 ${song.name}: ${notes.join(", ")} → 4초 뒤 ${healthy() ? "정상" : "이상"} / ${devices().active?.name || "기기 없음"} / ${Math.round((p?.pos || 0) / 100) / 10}초 / 스피커 ID ${String(seen?.id).slice(0, 6)}`);
+    }
 
     let fixing = false;
     let gaveUp = ""; // 끝내 못 고친 곡
@@ -205,7 +221,7 @@
         setInterval(run, 150);
     }
     run();
-    record(`2.0.1 시작 / 이 컴퓨터 ID ${/^[0-9a-f]{40}$/i.test(devices().local?.id || "") ? "정상" : `특이(${String(devices().local?.id).slice(0, 12)})`}`);
+    record(`2.0.2 시작 / 이 컴퓨터 ID ${/^[0-9a-f]{40}$/i.test(devices().local?.id || "") ? "정상" : `특이(${String(devices().local?.id).slice(0, 12)})`}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;
