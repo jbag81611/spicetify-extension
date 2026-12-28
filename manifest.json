@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T07:20:27Z",
+  "updated": "2026-12-28T07:31:22Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -25,9 +25,9 @@
     {
       "file": "ivLyricsAiVideoSync.js",
       "name": "AI 영상 싱크",
-      "version": "1.0.0",
-      "notes": "영상 싱크 바에 'AI로 조절하기'와 '모두에게 공유' 추가 (Gemini 키 필요)",
-      "sha256": "6684E161BD4F0C416D6A902F6B9B4CE6546A33DE61CDFBB708BAB729C787A22C"
+      "version": "1.0.1",
+      "notes": "AI가 시점을 잘못 잡으면 영상이 첫 화면에서 멈추던 문제 수정 (이미 멈춘 곡도 자동으로 풀림)",
+      "sha256": "586B179DC8480858B3F57B3D4E4319EBE70908A06E834CE161167A059FECBDC0"
     },
     {
       "file": "ivLyricsDeviceConnect.js",

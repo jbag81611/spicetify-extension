@@ -44,7 +44,7 @@
   },
   "ivLyricsAiVideoSync.js": {
     "name": "AI 영상 싱크",
-    "notes": "영상 싱크 바에 'AI로 조절하기'와 '모두에게 공유' 추가 (Gemini 키 필요)"
+    "notes": "AI가 시점을 잘못 잡으면 영상이 첫 화면에서 멈추던 문제 수정 (이미 멈춘 곡도 자동으로 풀림)"
   },
   "ivLyricsMvOnly.js": {
     "name": "뮤비 아니면 앨범커버",
