@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T14:32:27Z",
+  "updated": "2026-12-28T14:35:34Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -11,9 +11,9 @@
     {
       "file": "extUpdater.js",
       "name": "확장 업데이트",
-      "version": "1.2.3",
-      "notes": "확장 관리 목록을 두 칸으로 나누고 이름순으로 정렬",
-      "sha256": "EBE7150F15117FFF43CAAEE3ABE567FD02BDA5163C6F061D23A22B5BD931C316"
+      "version": "1.2.4",
+      "notes": "확장 관리 목록 이름순 정렬, '항상 켜짐'은 맨 뒤로",
+      "sha256": "9421B33909621C4868059F090F5BD419D89863CB3A4C715293AE3951B612AA70"
     },
     {
       "file": "ivLyricsAiLyricSync.js",

@@ -1,7 +1,7 @@
 // NAME: 확장 업데이트
 // AUTHOR: 지훈
 // DESCRIPTION: GitHub 저장소에 확장 새 버전이 올라오면 알려주고, 버튼 한 번으로 PowerShell 업데이트를 실행합니다.
-// VERSION: 1.2.3
+// VERSION: 1.2.4
 //
 // - Spotify를 켤 때, 그 뒤 10초마다, Spotify 창으로 돌아올 때 새 버전을 확인합니다.
 //   LocalCast 보조 프로그램이 저장소의 최신 커밋 번호를 대신 읽어 줌 (횟수 제한·캐시 없음) → 바뀌었을 때만 manifest.json을 받음.
@@ -454,7 +454,9 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
     const isLocalCast = (file) => file === "localcast.js";
     // 영어로 시작하는 이름 먼저, 그다음 가나다순 (한국어 정렬은 한글을 앞에 두므로 따로 나눔)
     const latinFirst = (e) => (/^[\x00-\x7f]/.test(e.name || e.file) ? 0 : 1);
-    const byName = (a, b) => latinFirst(a) - latinFirst(b) || (a.name || a.file).localeCompare(b.name || b.file, "ko");
+    // 끌 수 없는 것(항상 켜짐)은 맨 뒤에
+    const alwaysOn = (e) => (e.file === "extUpdater.js" ? 1 : 0);
+    const byName = (a, b) => alwaysOn(a) - alwaysOn(b) || latinFirst(a) - latinFirst(b) || (a.name || a.file).localeCompare(b.name || b.file, "ko");
     const readOff = () => { try { const v = JSON.parse(localStorage.getItem(OFF_KEY)); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
     const offAtStart = readOff(); // 켤 때 꺼져 있던 것 = 지금 실제로 안 돌고 있는 것
     // 바로 켜고 끌 수 있는 확장은 window.jihoonExtensions 에 스스로 등록해 둠. 나머지는 화면을 새로 고쳐야 적용됨

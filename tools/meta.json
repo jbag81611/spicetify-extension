@@ -5,7 +5,7 @@
   },
   "extUpdater.js": {
     "name": "확장 업데이트",
-    "notes": "확장 관리 목록을 두 칸으로 나누고 이름순으로 정렬"
+    "notes": "확장 관리 목록 이름순 정렬, '항상 켜짐'은 맨 뒤로"
   },
   "ivLyricsDeviceConnect.js": {
     "name": "기기 연결",
