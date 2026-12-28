@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T16:26:54Z",
+  "updated": "2026-12-28T18:02:37Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.0.0",
-      "notes": "ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을 보여 줌",
-      "sha256": "C620BF1AAEA273505DD963054811A4F9E4183FB21FEE99FBBFDFEF61CE3D62FD"
+      "version": "1.0.1",
+      "notes": "가사 한자를 우클릭하면 훈음·읽는 법 표시. 우클릭 가사 복사는 없앰",
+      "sha256": "403EA33B7F40F269560FFEA465C75C7F43C668FD8033F369E44A2DBD5862ED3B"
     },
     {
       "file": "ivLyricsHideCredits.js",

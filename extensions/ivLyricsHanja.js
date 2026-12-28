@@ -1,12 +1,12 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을 보여줌
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
 //  - 중국어 곡: 한 글자씩. 광둥어·보통화 중 그 노래에 맞는 줄에 색칠. 틀렸으면 다른 줄을 누르면 바뀌고 그 곡은 기억함.
-//  - 한자가 아닌 곳에서 우클릭하면 ivLyrics 원래 동작(가사 복사) 그대로.
+//  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
 //  - 닫기: ✕, Esc, 바깥 클릭. 노래가 다음 줄로 넘어가도 그대로 있고, 곡이 바뀌면 닫힘.
 // 훈음·읽기는 아래 사전으로 바로 보여주고, 단어 뜻과 (중국어) 이 가사에서의 읽기는 ivLyrics에 등록된 AI에게 물어봄. 한 번 물어본 것은 저장함.
 //
@@ -11902,10 +11902,12 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     document.addEventListener("contextmenu", (e) => {
         if (!enabled) return;
         if (pop?.box.contains(e.target)) { e.stopPropagation(); return; }
+        const el = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+        if (!el?.closest(LINE)) return; // 가사가 아닌 곳(앨범 커버 등)은 그대로
+        e.preventDefault();
+        e.stopImmediatePropagation(); // ivLyrics의 "가사 복사"를 막음 (번역·발음 줄 포함)
         const hit = charAt(e);
         if (!hit) return;
-        e.preventDefault();
-        e.stopImmediatePropagation(); // ivLyrics의 "가사 복사"가 같이 되지 않게
         mark("ivl-hanja-hover", null);
         open(hit).catch((err) => console.warn(LOG, err));
     }, true);
