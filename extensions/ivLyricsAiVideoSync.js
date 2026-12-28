@@ -1,12 +1,15 @@
 // NAME: ivLyrics AI Video Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바(영상)에 "AI로 조절하기" 버튼을 추가해 영상 배경 시작 지점을 자동으로 맞춤
-// VERSION: 1.0.1
+// VERSION: 1.1.0
 //
 // 원리
 //  - Gemini가 지금 나오는 유튜브 영상을 직접 듣고 가사 줄마다 "영상의 몇 분 몇 초에 부르는지"를 알려줍니다.
 //    가사 시각과의 차이를 여러 줄에서 모아 영상 시작 지점을 정합니다.
-//  - 버튼을 눌렀을 때만 동작하고, 결과는 이 컴퓨터에만(현재 곡 + 현재 영상) 저장됩니다.
+//    한 번 전체를 듣고, 짧은 구간 3곳을 입모양 위주로 자세히 다시 봐서 다듬습니다. 중간에 대사·간주가 끼어든 뮤비는 그 부분을 건너뛰게 합니다.
+//  - "입이 빨라요 / 입이 늦어요": 눈으로 보면서 누르면 폭을 반씩 줄여 가며 0.05초 단위까지 맞춥니다.
+//  - ivLyrics는 영상이 0.5초까지 어긋나도 그냥 두므로, 재생 속도를 아주 살짝 바꿔 0.03초 안쪽으로 계속 붙여 둡니다. (끊김 없음)
+//  - AI는 버튼을 눌렀을 때만 동작하고, 결과는 이 컴퓨터에만(현재 곡 + 현재 영상) 저장됩니다.
 //  - 모두가 이 시점을 쓰게 하려면 옆에 생기는 "모두에게 공유"를 두 번 누르면 됩니다. (ivLyrics 커뮤니티에 등록)
 //
 // 필요한 것: ivLyrics 설정의 AI에 등록된 Google Gemini API 키 (유튜브 영상을 들을 수 있는 AI가 Gemini뿐)
@@ -96,7 +99,7 @@
             base: String(get("base-url") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, ""),
         };
     }
-    async function askGemini(videoId, prompt, signal) {
+    async function askGemini(videoId, prompt, signal, clip) {
         const { keys, model, base } = geminiConfig();
         let last = "";
         for (const key of keys) {
@@ -105,7 +108,7 @@
                 signal,
                 headers: { "Content-Type": "application/json", "x-goog-api-key": key },
                 body: JSON.stringify({
-                    contents: [{ role: "user", parts: [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${videoId}` } }, { text: prompt }] }],
+                    contents: [{ role: "user", parts: [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${videoId}` }, ...(clip ? { video_metadata: clip } : {}) }, { text: prompt }] }],
                     generationConfig: { responseMimeType: "application/json" },
                 }),
             });
@@ -139,25 +142,104 @@
         }
         return best;
     }
+    // AI가 소수점 없이 초 단위로만 답하면 평균적으로 조금 이르게 나오므로 반쯤 보정
+    function toTimes(rows) {
+        const list = (rows || []).map((r) => ({ i: Number(r?.i), t: parseTime(r?.t) })).filter((r) => Number.isInteger(r.i) && Number.isFinite(r.t));
+        const whole = list.length >= 5 && list.filter((r) => r.t % 1000 === 0).length >= list.length * 0.9;
+        return whole ? list.map((r) => ({ i: r.i, t: r.t + 250 })) : list;
+    }
+    // 노래 순서대로 시간 차이가 같은 줄끼리 묶음. 중간에 대사·간주가 끼어든 뮤비는 묶음이 여러 개가 됨
+    function splitParts(rows) {
+        let rest = rows;
+        const parts = [];
+        while (rest.length >= 5 && parts.length < 4) {
+            const best = densest(rest, 1400);
+            if (best.items.length < 5) break;
+            const from = Math.min(...best.items.map((x) => x.i)), to = Math.max(...best.items.map((x) => x.i));
+            if (parts.every((p) => to < p.from || from > p.to)) parts.push({ from, to, items: best.items, shift: median(best.items.map((x) => x.v)) });
+            rest = rest.filter((x) => !best.items.includes(x));
+        }
+        return parts.sort((x, y) => x.from - y.from);
+    }
+    // 짧은 구간을 입모양 위주로 자세히 다시 보기. 돌려주는 값은 줄별 (영상 시각 - 가사 시각)
+    async function lookCloser(track, video, lines, parts, signal) {
+        const length = Number(video.videoDurationSeconds) || Infinity;
+        const spots = [];
+        for (const part of parts) {
+            for (let i = part.from; i <= part.to; i++) {
+                const from = Math.floor((lines[i].t + part.shift) / 1000 - 4);
+                if (from < 0 || from + 20 > length) continue;
+                const inside = lines.map((l, k) => ({ k, at: (l.t + part.shift) / 1000 })).filter((l) => l.k >= part.from && l.k <= part.to && l.at > from + 1.5 && l.at < from + 18);
+                const gap = i ? lines[i].t - lines[i - 1].t : 9999;
+                if (inside.length >= 2) spots.push({ from, inside, part, i, score: Math.min(inside.length, 5) + (gap > 6000 ? 1 : 0) });
+            }
+        }
+        const chosen = [];
+        const total = lines.length;
+        for (const [lo, hi] of [[0, total / 3], [total / 3, (total * 2) / 3], [(total * 2) / 3, total]]) {
+            const best = spots.filter((x) => x.i >= lo && x.i < hi).sort((x, y) => y.score - x.score)[0];
+            if (best) chosen.push(best);
+        }
+        const jobs = chosen.map(async (spot) => {
+            const prompt = `This is a 20-second clip of the music video for "${track.title}" by ${track.artist}.
+I need frame-accurate lip sync. For each lyric line below, find the exact moment its FIRST syllable starts.
+If the singer's face is visible, use the moment the mouth starts forming that syllable together with the voice; otherwise use the onset of the voice.
+Time is measured from the start of this clip. Always give tenths of a second. Skip lines you cannot hear.
+Return JSON only: {"lines":[{"i":0,"t":"00:03.4"}]}
+
+${spot.inside.map((l) => `${l.k}\t${lines[l.k].text}`).join("\n")}`;
+            const out = await askGemini(video.youtubeVideoId, prompt, signal, { start_offset: `${spot.from}s`, end_offset: `${spot.from + 20}s`, fps: 8 });
+            return toTimes(out?.lines).filter((r) => spot.inside.some((l) => l.k === r.i)).map((r) => {
+                // 구간 기준 시각인지 영상 전체 기준 시각인지 예상 위치에 가까운 쪽으로 판단
+                const want = lines[r.i].t + spot.part.shift;
+                const at = [r.t, r.t + spot.from * 1000].sort((x, y) => Math.abs(x - want) - Math.abs(y - want))[0];
+                return { i: r.i, v: at - lines[r.i].t, part: spot.part };
+            }).filter((r) => Math.abs(r.v - r.part.shift) <= 1500);
+        });
+        const done = await Promise.allSettled(jobs);
+        if (signal.aborted) throw new Error("aborted");
+        return done.flatMap((d) => (d.status === "fulfilled" ? d.value : []));
+    }
+    // 여러 번 들은 값을 합침: 가장 빽빽한 곳의 평균 (자세히 본 값을 더 믿음)
+    function blend(rough, fine) {
+        const weight = fine.length ? Math.max(3, (3 * rough.length) / fine.length) : 1;
+        const all = [...rough.map((v) => ({ v, w: 1 })), ...fine.map((v) => ({ v, w: weight }))];
+        const best = densest(all, 600);
+        return best.items.reduce((a, x) => a + x.v * x.w, 0) / best.weight;
+    }
+
     // 영상 시각 - 가사 시각 (ms)
     async function findShift(track, video, signal) {
         const lines = track.lines.slice(0, 80);
         const prompt = `Listen to the vocals in this YouTube video. It should contain the song "${track.title}" by ${track.artist}.
 The video may have an intro, dialogue or pauses that are not in the song.
 Below are the lyric lines in singing order. For each line you clearly hear, give the exact moment its first syllable is sung, measured on this video's own timeline.
-Listen to the audio only; ignore on-screen text. Skip lines you are not sure about.
+Listen to the audio only; ignore on-screen text. Always give tenths of a second. Skip lines you are not sure about.
 Return JSON only: {"lines":[{"i":0,"t":"MM:SS.s"}]}
 
 ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         const out = await askGemini(video.youtubeVideoId, prompt, signal);
-        const diffs = (out?.lines || []).map((r) => ({ v: parseTime(r?.t) - lines[r?.i]?.t, w: 1 })).filter((d) => Number.isFinite(d.v));
+        const diffs = toTimes(out?.lines).filter((r) => lines[r.i]).map((r) => ({ i: r.i, v: r.t - lines[r.i].t, w: 1 }));
         const best = diffs.length ? densest(diffs, 1400) : null;
         const info = `${track.title} / ${video.youtubeVideoId} / 곡 ${Math.round(track.duration / 1000)}초 영상 ${Math.round(video.videoDurationSeconds || 0)}초`;
         record(`${info} / 일치 ${best?.items.length || 0}/${diffs.length}줄 / 차이(초) ${diffs.map((d) => (d.v / 1000).toFixed(1)).join(" ")}`);
         if (!best || best.items.length < 5 || best.items.length < diffs.length * 0.4) {
             throw new Fail("이 영상에서 가사를 제대로 못 들어서 그대로 뒀어요.");
         }
-        let shift = median(best.items.map((x) => x.v));
+        const parts = splitParts(diffs);
+        const fine = await lookCloser(track, video, lines, parts, signal);
+        for (const part of parts) part.shift = blend(part.items.map((x) => x.v), fine.filter((f) => f.part === part).map((f) => f.v));
+        record(`자세히 본 줄 ${fine.length} / ${fine.map((f) => (f.v / 1000).toFixed(1)).join(" ")} → ${parts.map((p) => `${p.from + 1}~${p.to + 1}줄 ${(p.shift / 1000).toFixed(2)}초`).join(", ")}`);
+        let shift = parts[0].shift;
+        // 중간에 끼어든 부분(노래에 없는 대사·간주)은 건너뛰게 함
+        const skips = [];
+        let broken = false;
+        for (let k = 1; k < parts.length; k++) {
+            const extra = parts[k].shift - parts[k - 1].shift;
+            if (extra < 1500) { broken = true; break; }
+            const end = lines[parts[k].from].t + parts[k].shift - 1000;
+            skips.push({ start: Math.round((end - extra) / 100) / 10, end: Math.round(end / 100) / 10 });
+        }
         // 영상과 노래 길이가 같으면 같은 음원이라 0초부터 겹치는 게 정답
         const trackOffset = Number(await Promise.resolve(window.TrackSyncDB?.getOffset?.(track.uri)).catch(() => 0)) || 0;
         const sameLength = Math.abs(Number(video.videoDurationSeconds) * 1000 - track.duration) <= 1500;
@@ -167,11 +249,11 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         const length = Number(video.videoDurationSeconds) * 1000 || 0;
         if (length) {
             const early = shift + trackOffset < -1500 && length >= track.duration - 3000;
-            const late = track.lines[track.lines.length - 1].t + shift > length + 2000;
+            const late = track.lines[track.lines.length - 1].t + parts[parts.length - 1].shift > length + 2000;
             if (early || late) throw new Fail("AI가 영상 시점을 잘못 들은 것 같아서 그대로 뒀어요. 한 번 더 눌러 보세요.");
         }
         if (shift + trackOffset < 0 && shift + trackOffset >= -1500) shift = -trackOffset;
-        return { shift, matched: best.items.length, broken: best.items.length < diffs.length * 0.7 };
+        return { shift, skips, broken, matched: parts.reduce((a, x) => a + x.items.length, 0) };
     }
 
     // ivLyrics가 곡별로 고른 영상을 저장하는 곳 (이 컴퓨터에만)
@@ -198,7 +280,7 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         store.get(video.trackUri).onsuccess = (e) => {
             const old = e.target.result;
             if (old && old.youtubeVideoId !== video.youtubeVideoId) return; // 다른 영상을 골라 둔 곡은 안 건드림
-            store.put({ ...video, ...old, captionStartTime: video.captionStartTime, isAutoGenerated: false, trackUri: video.trackUri, savedAt: Date.now() });
+            store.put({ ...video, ...old, captionStartTime: video.captionStartTime, skipSegments: video.skipSegments || [], isAutoGenerated: false, trackUri: video.trackUri, savedAt: Date.now() });
         };
     });
     // 지금 나오는 영상에 바로 적용
@@ -214,8 +296,8 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
             },
         }));
     }
-    async function apply(video, start) {
-        const next = { ...video, captionStartTime: start, isAutoGenerated: false };
+    async function apply(video, start, skips) {
+        const next = { ...video, captionStartTime: start, skipSegments: skips, isAutoGenerated: false };
         show(next);
         await saveLocal(next);
     }
@@ -252,12 +334,111 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
             else if (saved) await saveLocal({ ...video, captionStartTime: Number(first) / 1000 }).catch(() => {});
         }
     }
+    function getPlayer() {
+        const frame = document.querySelector('.lyrics-lyricsContainer-LyricsContainer iframe[src*="youtube"]');
+        return frame?.id ? window.YT?.get?.(frame.id) || null : null;
+    }
+
+    // ---------- 영상 위치를 정확히 붙여 두기 ----------
+    // ivLyrics는 0.5초(불러오기가 느리면 그 이상)까지 어긋나도 그냥 둠. 다시 불러오면 화면이 끊기므로,
+    // 소리 없는 배경 영상의 재생 속도를 잠깐 살짝 바꿔서 따라붙게 함
+    const FOLLOW_MAX = 3; // 이보다 많이 어긋나면 ivLyrics가 다시 불러오게 둠
+    let follow = null; // { key, samples, rate, first, told, jumps, off }
+    let baseOffset = { uri: "", ms: 0 };
+    window.addEventListener("ivLyrics:offset-changed", (e) => { if (e.detail?.trackUri === baseOffset.uri) baseOffset.ms = Number(e.detail.offset) || 0; });
+    // ivLyrics와 같은 계산으로 지금 영상이 있어야 할 위치(초)
+    function targetTime(video) {
+        if (baseOffset.uri !== video.trackUri) {
+            const uri = video.trackUri;
+            baseOffset = { uri, ms: 0 };
+            Promise.resolve(window.TrackSyncDB?.getOffset?.(uri)).then((v) => { if (baseOffset.uri === uri) baseOffset.ms = Number(v) || 0; }).catch(() => { /* 무시 */ });
+        }
+        const visual = window.CONFIG?.visual;
+        const snap = window.ivLyricsPlaybackPosition?.getPlayerPlaybackSnapshot?.();
+        if (!visual || (snap?.uri && snap.uri !== video.trackUri)) return null;
+        const position = Number.isFinite(snap?.position) ? snap.position : Number(Spicetify.Player.getProgress());
+        const first = window.ivLyrics_firstLyricTime;
+        const start = video.captionStartTime == null || video.captionStartTime === "" ? NaN : Number(video.captionStartTime);
+        const auto = Math.abs(start) < 0.001 && (video.isAutoGenerated === true || (video.isAutoGenerated !== false && video.submitterId === "system"));
+        const gap = Number.isFinite(start) && first != null && !auto ? start - Number(first) / 1000 : 0;
+        let time = position / 1000 + gap + (baseOffset.ms + (Number(visual.delay) || 0) + (Number(visual["global-sync-offset"]) || 0)) / 1000;
+        if (time < 0) return null;
+        for (const s of [...(video.skipSegments || [])].sort((x, y) => x.start - y.start)) {
+            const from = Math.max(Math.max(0, start || 0), Number(s.start));
+            if (Number(s.end) > from && time + 0.001 >= from) time += Number(s.end) - from;
+        }
+        const length = Number(video.videoDurationSeconds);
+        return length > 0 && time >= length - 1 ? null : time;
+    }
+    function followTick() {
+        const video = readVideo();
+        const player = video?.playerReady ? getPlayer() : null;
+        const setRate = (rate) => { if (follow && player && follow.rate !== rate) { follow.rate = rate; player.setPlaybackRate?.(rate); } };
+        const key = video && doneKey(video);
+        if (!player?.getCurrentTime) { follow = null; return; }
+        if (follow?.key !== key || follow.player !== player) follow = { key, player, samples: [], rate: 1, jumps: [], at: Date.now() };
+        if (follow.off || document.hidden || player.getPlayerState?.() !== 1 || Spicetify.Player.isPlaying?.() === false || window.VideoBackgroundDepend?.isAdPlayback?.(player)) {
+            follow.samples = [];
+            return setRate(1);
+        }
+        const target = targetTime(video);
+        const now = Number(player.getCurrentTime());
+        const drift = now - target;
+        if (target == null || !Number.isFinite(drift) || Math.abs(drift) > FOLLOW_MAX) { follow.samples = []; return setRate(1); }
+        // 맞춰 놓은 위치가 자꾸 튀면 ivLyrics와 계산이 다른 것이므로 이 영상에서는 손 떼기
+        const prev = follow.samples[follow.samples.length - 1];
+        if (prev != null && Math.abs(drift - prev) > 0.4) {
+            follow.jumps = follow.jumps.filter((t) => Date.now() - t < 30000);
+            follow.jumps.push(Date.now());
+            follow.samples = [];
+            if (follow.jumps.length >= 6) { follow.off = true; record(`영상 위치가 계속 튀어서 속도 보정을 쉼: ${video.youtubeVideoId}`); return setRate(1); }
+        }
+        follow.samples.push(drift);
+        if (follow.samples.length > 4) follow.samples.shift();
+        if (follow.samples.length < 3) return;
+        const d = median(follow.samples);
+        follow.first ??= d;
+        const size = Math.abs(d);
+        if (size < (follow.rate === 1 ? 0.03 : 0.015)) setRate(1);
+        else {
+            const step = Math.min(size > 0.6 ? 0.5 : 0.25, Math.max(0.05, Math.round(size * 0.6 * 20) / 20));
+            setRate(Math.round((d > 0 ? 1 - step : 1 + step) * 100) / 100);
+        }
+        if (!follow.told && Date.now() - follow.at > 12000) {
+            follow.told = true;
+            record(`영상 위치 보정: ${video.youtubeVideoId} 처음 ${follow.first.toFixed(2)}초 → 지금 ${d.toFixed(3)}초`);
+        }
+    }
+    setInterval(() => { try { followTick(); } catch (e) { /* 무시 */ } }, 250);
+
+    // ---------- 눈으로 보면서 입모양 맞추기 ----------
+    let tune = null; // { key, step, dir, at }
+    async function nudge(dir) { // -1: 입이 빨라요(영상을 늦춤), +1: 입이 늦어요(영상을 앞당김)
+        const video = readVideo();
+        if (!video || job) return;
+        const firstMs = Number(window.ivLyrics_firstLyricTime);
+        const raw = video.captionStartTime == null || video.captionStartTime === "" ? NaN : Number(video.captionStartTime);
+        const auto = Math.abs(raw) < 0.001 && video.isAutoGenerated !== false;
+        if (window.ivLyrics_firstLyricTime == null || !Number.isFinite(firstMs)) return toast("error", "싱크가 있는 가사가 있어야 맞출 수 있어요.");
+        const start = Number.isFinite(raw) && !auto ? raw : firstMs / 1000;
+        const key = doneKey(video);
+        if (tune?.key !== key || Date.now() - tune.at > 90000) tune = { key, step: 0.3, dir };
+        else if (tune.dir !== dir) tune = { ...tune, step: Math.max(0.05, tune.step / 2), dir };
+        tune.at = Date.now();
+        const next = Math.round(Math.max(0, start + dir * tune.step) * 100) / 100;
+        const live = { ...video, captionStartTime: next, isAutoGenerated: false };
+        window.ivLyricsActiveCommunityVideoInfo = live;
+        if (follow) follow.samples = [];
+        // 위치 변경 신호 대신 정보 갱신 신호만 보냄: 다시 불러오지 않고 속도 보정으로 부드럽게 따라감
+        window.dispatchEvent(new CustomEvent("ivLyrics:communityVideoChanged", { detail: { trackUri: live.trackUri } }));
+        await saveLocal(live).catch((e) => console.warn(LOG, e));
+    }
+
     // 영상이 안 움직이면 상태를 로그에 남김
     let still = null;
     function watchStill() {
         const video = readVideo();
-        const frame = document.querySelector('.lyrics-lyricsContainer-LyricsContainer iframe[src*="youtube"]');
-        const player = frame?.id ? window.YT?.get?.(frame.id) : null;
+        const player = getPlayer();
         if (!video?.playerReady || !player?.getCurrentTime || !Spicetify.Player.isPlaying?.() || document.hidden) { still = null; return; }
         const time = Number(player.getCurrentTime()) || 0;
         const key = doneKey(video);
@@ -284,15 +465,16 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         const timer = setTimeout(() => { mine.timedOut = true; controller.abort(); }, 240000);
         refresh();
         try {
-            const { shift, matched, broken } = await findShift(track, video, controller.signal);
+            const { shift, skips, matched, broken } = await findShift(track, video, controller.signal);
             const firstMs = window.ivLyrics_firstLyricTime;
             const first = firstMs != null && Number.isFinite(Number(firstMs)) ? Number(firstMs) : track.lines[0].t;
             const limit = Math.min(3600, Number(video.videoDurationSeconds) || 3600);
             const start = Math.round(Math.max(0, Math.min(limit, (first + shift) / 1000)) * 100) / 100;
-            await apply(video, start);
+            await apply(video, start, skips);
+            tune = null;
             markDone(video, start);
             const at = `${Math.floor(start / 60)}:${(start % 60).toFixed(1).padStart(4, "0")}`;
-            toast("success", `영상 싱크를 맞췄어요. (첫 가사 = 영상 ${at}, ${matched}줄 확인)${broken ? " 중간에 노래가 끊기는 영상이라 그 뒤는 어긋날 수 있어요." : ""}`);
+            toast("success", `영상 싱크를 맞췄어요. (첫 가사 = 영상 ${at}, ${matched}줄 확인)${skips.length ? " 중간에 끼어든 부분은 건너뛰게 했어요." : ""}${broken ? " 중간에 편집이 다른 영상이라 뒷부분은 어긋날 수 있어요." : ""}`);
         } catch (e) {
             if (mine.skipped) { /* 곡이 바뀌어서 조용히 멈춤 */ }
             else if (controller.signal.aborted) toast(mine.timedOut ? "error" : "success", mine.timedOut ? "너무 오래 걸려서 멈췄어요." : "영상 싱크 조절을 취소했어요.");
@@ -317,13 +499,17 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
 .ivl-ai-sync-btn svg{width:13px;height:13px;flex:none}
 .ivl-ai-sync-btn[data-busy="true"] svg{animation:ivl-ai-sync-spin 1s linear infinite}
 @keyframes ivl-ai-sync-spin{to{transform:rotate(360deg)}}
-.lyrics-track-sync-pill:not(.is-video-mode) .ivl-ai-video-btn{display:none}
+.ivl-lip{order:4;flex:0 0 auto;display:inline-flex;align-items:center;margin-left:6px;border-radius:999px;background:rgba(var(--spice-rgb-text),.07)}
+.ivl-lip button{height:28px;padding:0 10px;border:0;border-radius:999px;font:inherit;font-size:11px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;color:rgba(var(--spice-rgb-text),.8);background:transparent}
+.ivl-lip button:hover{color:var(--spice-text,#fff);background:rgba(var(--spice-rgb-text),.12)}
+.ivl-lip button:focus-visible{outline:2px solid var(--spice-text,#fff);outline-offset:-2px}
+.lyrics-track-sync-pill:not(.is-video-mode) :is(.ivl-ai-video-btn,.ivl-lip){display:none}
 .lyrics-track-sync-pill .lyrics-track-sync-share{order:6;width:auto;gap:5px;padding:0 10px;font:inherit;font-size:11px;font-weight:700;white-space:nowrap}
 .lyrics-track-sync-pill .lyrics-track-sync-share::after{content:"모두에게 공유"}
 .lyrics-track-sync-pill .lyrics-track-sync-share[data-ivl-confirm]{color:#ffd479}
 .lyrics-track-sync-pill .lyrics-track-sync-share[data-ivl-confirm]::after{content:"한 번 더 누르면 공유"}
-@container ivl-quick-sync (max-width:660px){.lyrics-track-sync-pill{flex-wrap:wrap;height:auto;row-gap:3px;--iv-track-sync-pill-radius:18px}}
-@container ivl-quick-sync (max-width:480px){.lyrics-track-sync-pill:has(.lyrics-track-sync-mode) .ivl-ai-sync-btn{grid-column:1/-1;justify-self:stretch;justify-content:center;margin:0}}`;
+@container ivl-quick-sync (max-width:830px){.lyrics-track-sync-pill{flex-wrap:wrap;height:auto;row-gap:3px;--iv-track-sync-pill-radius:18px}}
+@container ivl-quick-sync (max-width:480px){.lyrics-track-sync-pill:has(.lyrics-track-sync-mode) .ivl-ai-sync-btn,.lyrics-track-sync-pill:has(.lyrics-track-sync-mode) .ivl-lip{grid-column:1/-1;justify-self:stretch;justify-content:center;margin:0}}`;
     document.head.appendChild(style);
     const SPARK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 3l1.9 5.6a3 3 0 0 0 1.9 1.9L20.4 12.4l-5.6 1.9a3 3 0 0 0-1.9 1.9L11 21.8l-1.9-5.6a3 3 0 0 0-1.9-1.9L1.6 12.4l5.6-1.9a3 3 0 0 0 1.9-1.9z"/><path d="M19 2l.8 2.2L22 5l-2.2.8L19 8l-.8-2.2L16 5l2.2-.8z"/></svg>';
     const SPIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/></svg>';
@@ -347,6 +533,19 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
                 btn.className = "ivl-ai-sync-btn ivl-ai-video-btn";
                 btn.addEventListener("click", (e) => { e.stopPropagation(); btn.blur(); run(); });
                 pill.appendChild(btn);
+                const lip = document.createElement("div");
+                lip.className = "ivl-lip";
+                lip.setAttribute("role", "group");
+                lip.setAttribute("aria-label", "입모양 맞추기");
+                for (const [dir, text, title] of [[-1, "입이 빨라요", "입이 노래보다 먼저 움직이면 누르세요. 누를수록 폭이 줄어들어요"], [1, "입이 늦어요", "입이 노래보다 늦게 움직이면 누르세요. 누를수록 폭이 줄어들어요"]]) {
+                    const b = document.createElement("button");
+                    b.type = "button";
+                    b.textContent = text;
+                    b.title = title;
+                    b.addEventListener("click", (e) => { e.stopPropagation(); b.blur(); nudge(dir); });
+                    lip.appendChild(b);
+                }
+                pill.appendChild(lip);
             }
             paint(btn);
         }
@@ -371,5 +570,5 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         setTimeout(() => share.removeAttribute("data-ivl-confirm"), 4000);
     }, true);
 
-    window.__ivlAiVideoSync = { run, findShift, readTrack, readVideo };
+    window.__ivlAiVideoSync = { run, nudge, targetTime, splitParts, blend, getFollow: () => follow, findShift, readTrack, readVideo };
 })();

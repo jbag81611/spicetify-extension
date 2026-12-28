@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-28T07:32:51Z",
+  "updated": "2026-12-28T07:44:09Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "1.0.1",
-      "notes": "곡 끝을 덜 자르게 0.6초 전에 넘김 (늦으면 자동으로 조금씩 앞당김)",
-      "sha256": "2D8C6727C6A090F9F3EDD324E19916BF6C481C0495042FD36C681F85045456BB"
+      "version": "1.1.0",
+      "notes": "다음 곡이 건너뛰어지고 연결 표시가 사라지던 문제 수정",
+      "sha256": "26F2CBB7B7400D66CAC0EFDB91BF2B5A091B4DC65A82E3D409F0431B5E2E8F36"
     },
     {
       "file": "extUpdater.js",
@@ -25,9 +25,9 @@
     {
       "file": "ivLyricsAiVideoSync.js",
       "name": "AI 영상 싱크",
-      "version": "1.0.1",
-      "notes": "AI가 시점을 잘못 잡으면 영상이 첫 화면에서 멈추던 문제 수정 (이미 멈춘 곡도 자동으로 풀림)",
-      "sha256": "586B179DC8480858B3F57B3D4E4319EBE70908A06E834CE161167A059FECBDC0"
+      "version": "1.1.0",
+      "notes": "입모양 싱크 강화: AI가 입모양 구간을 다시 보고, 영상을 0.03초 안쪽으로 붙여 두고, '입이 빨라요/늦어요' 버튼 추가",
+      "sha256": "2586AF30DAD0B19A67D6A08B2289FEEDDFCFA405206511AE2667509D915A2BE6"
     },
     {
       "file": "ivLyricsDeviceConnect.js",
