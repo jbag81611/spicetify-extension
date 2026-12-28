@@ -1,14 +1,14 @@
 // NAME: ivLyrics Device Delay
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커마다 다른 소리 지연을 기기별로 기억해서, 재생 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈
-// VERSION: 1.2.0
+// VERSION: 1.2.1
 //
 // 원리
 //  - ivLyrics의 "전체 싱크"(모든 곡에 더해지는 값)를 기기마다 따로 저장해 두고, 기기가 바뀔 때 그 기기 값으로 바꿔 끼웁니다.
 //    곡별 싱크·AI로 맞춘 값은 그대로 두고 그 위에 더해지므로 다시 맞출 필요가 없습니다. 영상 배경(입모양)에도 같이 적용됩니다.
 //  - 하단 가사 싱크 바의 스피커 버튼을 누르면 지금 기기의 지연을 맞출 수 있습니다. 기기마다 한 번만 하면 됩니다.
 //  - Wi-Fi 스피커는 곡이 시작될 때 위치를 한 번만 알려줘서, 실제 소리가 그보다 늦으면 멈췄다 재생할 때까지 계속 어긋납니다.
-//    멈추는 순간 예상 위치와 스피커가 알려준 위치를 비교해 그 차이를 배우고(같은 값이 두 번 나와야 씀), 다음 곡부터 자동으로 빼 줍니다.
+//    멈추는 순간 예상 위치와 스피커가 알려준 위치를 비교해 그 차이를 배우고(비슷한 값이 두 번 이상 나와야 씀), 다음 곡부터 자동으로 빼 줍니다.
 //  - ivLyrics 설정에서 전체 싱크를 직접 바꿔도 지금 기기의 값으로 기억합니다.
 
 (function ivLyricsDeviceDelay() {
@@ -36,10 +36,11 @@
     let lag = 0;       // 지금 빼고 있는 값(ms, 0 이하)
     let anchor = null; // 스피커가 마지막으로 알려준 위치 { id, base, at, kind, playing, key }
     function lagFor(key, kind) {
-        const list = learned[key]?.[kind] || [];
-        const [a, b] = list.slice(-2);
-        if (b === undefined || Math.abs(a - b) > 250) return 0; // 두 번 연속 비슷할 때만 믿음
-        const v = (a + b) / 2;
+        // 가운데 값 근처에 모인 것만 평균 냄. 어쩌다 튀는 값 하나로 풀리지 않게 함
+        const list = [...(learned[key]?.[kind] || [])].sort((a, b) => a - b);
+        const mid = list[Math.floor(list.length / 2)], near = list.filter((v) => Math.abs(v - mid) <= 200);
+        if (near.length < 2 || near.length < list.length / 2) return 0;
+        const v = near.reduce((a, b) => a + b, 0) / near.length;
         return v >= 150 && v <= 4000 ? -Math.round(v / 10) * 10 : 0;
     }
     function watchSpeaker() {
@@ -51,7 +52,7 @@
         const same = anchor && anchor.id === id && anchor.key === dev.key;
         if (same && anchor.base === base && anchor.at === at && anchor.playing === playing) return;
         let kind = "join"; // 듣는 중간에 화면을 켠 경우
-        if (!same) { if (base < 2000 && (anchor || Date.now() - at < 5000)) kind = "start"; }
+        if (!same) { if (base <= 50 && (anchor || Date.now() - at < 5000)) kind = "start"; else if (anchor) kind = "seek"; } // 0초부터가 아니면 끊김 방지가 위치를 다시 알려준 곡이라 이미 정확함
         else if (!anchor.playing) kind = playing ? (Math.abs(base - anchor.base) < 1500 ? "resume" : "seek") : anchor.kind;
         else {
             const span = at - anchor.at, early = anchor.base + span - base; // 스피커 시계끼리 비교하므로 통신 지연은 안 섞임

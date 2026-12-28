@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:58:25Z",
+  "updated": "2026-12-28T19:03:10Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -39,9 +39,9 @@
     {
       "file": "ivLyricsDeviceDelay.js",
       "name": "기기별 싱크",
-      "version": "1.2.0",
-      "notes": "스피커 소리가 곡 시작부터 늦는 만큼을 스스로 재서 가사·영상 싱크에 반영",
-      "sha256": "5DF66AFF1CED1DB1E40D22D52A37F913CB280D4F919D7C68949295E7548AE559"
+      "version": "1.2.1",
+      "notes": "배운 스피커 지연이 어쩌다 튀는 값 하나로 풀리지 않게 고침",
+      "sha256": "22460FF24974A22F7F62E0BCCDB76CC55FC5EF53645200955CB1AAE19E4F2D81"
     },
     {
       "file": "ivLyricsFullscreenBridge.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.4.0",
-      "notes": "중국어도 단어로 묶어 보기, 발음을 켜면 한자마다 바로 위에 발음 표시",
-      "sha256": "43C2423B0A8A6D3A46E9569511D07122B313DC2B4F0DF4CFF2FBB26B353B5BA2"
+      "version": "1.5.0",
+      "notes": "영어 가사의 번역 줄을 우클릭하면 문법 설명",
+      "sha256": "5A6C732136E85EBCB9077EF67076645C5BA2A0D9186062F1C629EAC8E2DA9F6F"
     },
     {
       "file": "ivLyricsHideCredits.js",
