@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-28T12:43:41Z",
+  "updated": "2026-12-28T13:02:03Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "1.1.0",
-      "notes": "다음 곡이 건너뛰어지고 연결 표시가 사라지던 문제 수정",
-      "sha256": "26F2CBB7B7400D66CAC0EFDB91BF2B5A091B4DC65A82E3D409F0431B5E2E8F36"
+      "version": "2.0.0",
+      "notes": "실제 오라로 원인을 찾아 새로 만듦: 곡을 건너뛰지 않고, 미리 넘기지도 않고 연결 표시만 바로잡음",
+      "sha256": "528559E661DFF4784864A68E2378B1B773E6D2F730ED7F8DCD6113E3594B1DEC"
     },
     {
       "file": "extUpdater.js",
@@ -39,9 +39,9 @@
     {
       "file": "ivLyricsDeviceDelay.js",
       "name": "기기별 싱크",
-      "version": "1.0.0",
-      "notes": "컴퓨터와 오라스튜디오의 소리 지연을 따로 기억해서 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈",
-      "sha256": "4813F3E81AEBB5956CEB9EA7D6C9BD79ADB49D10F6A5AF7CD7CEC7950601F321"
+      "version": "1.0.1",
+      "notes": "스피커 연결이 잠깐 깜빡일 때 싱크 값이 흔들리지 않게 함",
+      "sha256": "F30BF6B2FE8B3A30C0770B9055891520DF3706B9700BF67A7660514F9DBCE9A0"
     },
     {
       "file": "ivLyricsFullscreenBridge.js",

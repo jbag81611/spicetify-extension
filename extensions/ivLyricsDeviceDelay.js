@@ -1,7 +1,7 @@
 // NAME: ivLyrics Device Delay
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커마다 다른 소리 지연을 기기별로 기억해서, 재생 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 //
 // 원리
 //  - ivLyrics의 "전체 싱크"(모든 곡에 더해지는 값)를 기기마다 따로 저장해 두고, 기기가 바뀔 때 그 기기 값으로 바꿔 끼웁니다.
@@ -58,10 +58,14 @@
             writing = false;
         }
     }
+    let pending = null; // 바뀐 것처럼 보이는 기기
     let now = null; // 값을 적용해 둔 기기
     function sync() {
         if (!ready()) return;
         const dev = device();
+        // 스피커 연결이 1~2초 깜빡이는 동안에는 값을 바꾸지 않음
+        if (now?.key !== dev.key && pending?.key !== dev.key) pending = { key: dev.key, at: Date.now() };
+        if (now && now.key !== dev.key && dev.key === "pc" && Date.now() - pending.at < 1500) return paint();
         if (now?.key !== dev.key) {
             const from = now;
             now = dev;
@@ -72,6 +76,7 @@
             }
             tune = null;
             if (readGlobal() !== offsets[dev.key]) writeGlobal(offsets[dev.key]);
+            pending = null;
             if (from) record(`${from.name} → ${dev.name}: ${offsets[dev.key]}ms`);
         }
         paint();
