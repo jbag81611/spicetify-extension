@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-28T13:17:46Z",
+  "updated": "2026-12-28T13:26:46Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "2.0.3",
-      "notes": "실제 오라로 원인을 찾아 새로 만듦: 곡을 건너뛰지 않고, 미리 넘기지도 않고 연결 표시만 바로잡음",
-      "sha256": "B30FCCBD4EC6B368AE7E0E5F66D3BE65DE524E5C2E8D523D813E8EE7A39F4894"
+      "version": "2.1.0",
+      "notes": "스피커에서 자동재생으로 넘어갈 때 녹색 바와 재생 시간이 안 끊기고 이어져 보이게 함",
+      "sha256": "C6ADA673D8B8F50FB050E4976202C828CB9949188412A67055080E50F7B0194B"
     },
     {
       "file": "extUpdater.js",
