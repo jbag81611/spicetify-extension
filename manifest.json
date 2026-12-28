@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:13:01Z",
+  "updated": "2026-12-28T18:26:16Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.1.0",
-      "notes": "전체화면에서도 팝업이 보이게 고치고, 단어 뜻을 Gemini API로 직접 빠르게 찾음 (가사 전체를 미리 찾아 둠)",
-      "sha256": "01070060A2DC5E4263F54F1F3D323AC3D08409B280ECAA67DD69F28223F3936C"
+      "version": "1.2.0",
+      "notes": "일본어 가나 단어도 뜻 보기, 단어마다 상자 하나로 표시, 고른 줄은 팝업을 닫을 때까지 지금 줄 위에 붙잡아 둠",
+      "sha256": "39DC888152D7DBA6CC4C50E741C21CC21C1B50BDD12B188960C272F093C98B93"
     },
     {
       "file": "ivLyricsHideCredits.js",
