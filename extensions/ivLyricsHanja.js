@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.3.1
+// VERSION: 1.3.2
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -11936,14 +11936,14 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     style.id = "ivl-hanja-style";
     style.textContent = `
 .ivl-hanja { position: fixed; z-index: 2147483647; box-sizing: border-box; width: 340px; padding: 16px 16px 12px; border-radius: 16px; background: var(--hj-bg); color: #fff;
-    border: 1px solid rgba(255,255,255,.17); box-shadow: 0 18px 48px rgba(0,0,0,.5); font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; font-size: 16px; font-weight: 400; line-height: 1.4;
+    border: 1px solid rgba(255,255,255,.17); box-shadow: 0 18px 48px rgba(0,0,0,.5); font-family: var(--hj-ko, "Noto Sans KR"), "Malgun Gothic", sans-serif; font-style: normal; font-size: 16px; font-weight: 400; line-height: 1.4;
     text-align: left; letter-spacing: 0; cursor: default; user-select: text; -webkit-user-select: text; }
 .ivl-hanja.is-word { width: 392px; }
 .ivl-hanja * { box-sizing: border-box; }
-.ivl-hanja [lang=ja] { font-family: "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; }
-.ivl-hanja [lang=zh-Hant] { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
-.ivl-hanja [lang=zh-Hans] { font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif; }
-.ivl-hanja [lang=ko] { font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; }
+.ivl-hanja [lang=ja] { font-family: var(--hj-lyric, "Noto Sans JP"), "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif; }
+.ivl-hanja [lang=zh-Hant] { font-family: var(--hj-lyric, "Noto Sans TC"), "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+.ivl-hanja [lang=zh-Hans] { font-family: var(--hj-lyric, "Noto Sans SC"), "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+.ivl-hanja [lang=ko] { font-family: var(--hj-ko, "Noto Sans KR"), "Malgun Gothic", sans-serif; }
 .hj-arrow { position: absolute; width: 14px; height: 14px; background: var(--hj-bg); border: solid rgba(255,255,255,.17); border-width: 0 1px 1px 0; transform: rotate(45deg); bottom: -8px; }
 .ivl-hanja.is-below .hj-arrow { bottom: auto; top: -8px; transform: rotate(225deg); }
 .hj-head { display: flex; align-items: center; gap: 14px; }
@@ -11987,7 +11987,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
 .hj-tone { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .hj-say + .hj-foot { margin-top: 6px; }
 .ivl-hanja.is-kana { width: max-content; min-width: 230px; max-width: 392px; padding-bottom: 14px; }
-.ivl-hanja [lang=en] { font-family: "Noto Sans", "Segoe UI", sans-serif; }
+.ivl-hanja [lang=en] { font-family: var(--hj-lyric, "Segoe UI"), "Segoe UI", sans-serif; }
 .ivl-hanja.is-kana .hj-main > .hj-dim { white-space: normal; }
 .hj-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: visible; }
 .hj-box { position: absolute; left: 0; top: 0; border-radius: 8px; background: var(--hj-mark, rgba(255,255,255,.3)); pointer-events: none; }
@@ -12387,7 +12387,11 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         box.setAttribute("role", "dialog");
         box.setAttribute("aria-label", HAN.test(hit.ch) ? "한자 정보" : "단어 정보");
         paint(box, accent.uri === uri() ? accent : { h: 0, s: 0 });
-        const size = parseFloat(getComputedStyle(hit.range.startContainer.parentElement).fontSize) || 32;
+        // 가사와 같은 글꼴: 단어는 가사 글꼴, 한글 설명은 번역 줄 글꼴
+        const look = getComputedStyle(hit.range.startContainer.parentElement), sub = hit.root.closest("[class*='LyricsLine']")?.querySelector("[class*='LyricsLine-translation']");
+        if (look.fontFamily) box.style.setProperty("--hj-lyric", look.fontFamily);
+        if (look.fontFamily) box.style.setProperty("--hj-ko", (sub && getComputedStyle(sub).fontFamily) || look.fontFamily);
+        const size = parseFloat(look.fontSize) || 32;
         const zoom = Math.max(1, Math.min(1.5, size / 42)); // 가사가 크면 팝업도 같이 커짐
         box.style.zoom = zoom;
         const my = pop = { box, hit, row: rowOf(hit.root), lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };

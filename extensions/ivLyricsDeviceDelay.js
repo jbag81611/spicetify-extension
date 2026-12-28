@@ -1,12 +1,14 @@
 // NAME: ivLyrics Device Delay
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커마다 다른 소리 지연을 기기별로 기억해서, 재생 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 //
 // 원리
 //  - ivLyrics의 "전체 싱크"(모든 곡에 더해지는 값)를 기기마다 따로 저장해 두고, 기기가 바뀔 때 그 기기 값으로 바꿔 끼웁니다.
 //    곡별 싱크·AI로 맞춘 값은 그대로 두고 그 위에 더해지므로 다시 맞출 필요가 없습니다. 영상 배경(입모양)에도 같이 적용됩니다.
 //  - 하단 가사 싱크 바의 스피커 버튼을 누르면 지금 기기의 지연을 맞출 수 있습니다. 기기마다 한 번만 하면 됩니다.
+//  - Wi-Fi 스피커는 곡이 시작될 때 위치를 한 번만 알려줘서, 실제 소리가 그보다 늦으면 멈췄다 재생할 때까지 계속 어긋납니다.
+//    멈추는 순간 예상 위치와 스피커가 알려준 위치를 비교해 그 차이를 배우고(같은 값이 두 번 나와야 씀), 다음 곡부터 자동으로 빼 줍니다.
 //  - ivLyrics 설정에서 전체 싱크를 직접 바꿔도 지금 기기의 값으로 기억합니다.
 
 (function ivLyricsDeviceDelay() {
@@ -26,6 +28,51 @@
 
     let offsets;
     try { offsets = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { offsets = {}; }
+    // ---------- 스피커가 알려준 위치와 실제 소리의 차이 ----------
+    // learned[기기][어떻게 재생이 시작됐는지: start 곡 시작 / seek 위치 이동 / resume 멈췄다 재생] = 최근에 잰 차이(ms)
+    const LAG_KEY = "ivl-device-delay:lag";
+    let learned;
+    try { learned = JSON.parse(localStorage.getItem(LAG_KEY)) || {}; } catch (e) { learned = {}; }
+    let lag = 0;       // 지금 빼고 있는 값(ms, 0 이하)
+    let anchor = null; // 스피커가 마지막으로 알려준 위치 { id, base, at, kind, playing, key }
+    function lagFor(key, kind) {
+        const list = learned[key]?.[kind] || [];
+        const [a, b] = list.slice(-2);
+        if (b === undefined || Math.abs(a - b) > 250) return 0; // 두 번 연속 비슷할 때만 믿음
+        const v = (a + b) / 2;
+        return v >= 150 && v <= 4000 ? -Math.round(v / 10) * 10 : 0;
+    }
+    function watchSpeaker() {
+        const dev = device(), st = Spicetify.Platform.PlayerAPI?._state || Spicetify.Platform.PlayerAPI?.getState?.();
+        const base = Number(st?.positionAsOfTimestamp), at = Number(st?.timestamp), length = Number(st?.duration?.milliseconds ?? st?.duration) || Number(st?.item?.duration?.milliseconds) || 0;
+        if (!dev.key.startsWith("connect:") || !st?.item?.uri || !(at > 0) || !Number.isFinite(base) || (length > 0 && base > length)) { if (!dev.key.startsWith("connect:")) anchor = null; return; }
+        if (st.isBuffering) return;
+        const id = `${st.item.uri}|${st.playbackId || ""}`, playing = !st.isPaused;
+        const same = anchor && anchor.id === id && anchor.key === dev.key;
+        if (same && anchor.base === base && anchor.at === at && anchor.playing === playing) return;
+        let kind = "join"; // 듣는 중간에 화면을 켠 경우
+        if (!same) { if (base < 2000 && (anchor || Date.now() - at < 5000)) kind = "start"; }
+        else if (!anchor.playing) kind = playing ? (Math.abs(base - anchor.base) < 1500 ? "resume" : "seek") : anchor.kind;
+        else {
+            const span = at - anchor.at, early = anchor.base + span - base; // 스피커 시계끼리 비교하므로 통신 지연은 안 섞임
+            kind = anchor.kind;
+            if (span > 3000 && Math.abs(early) < 5000 && kind !== "join") {
+                record(`스피커 위치 확인: ${kind} 뒤 ${(span / 1000).toFixed(1)}초, 예상 ${((base + early) / 1000).toFixed(2)}초 / 실제 ${(base / 1000).toFixed(2)}초 → ${early}ms 앞서 있었음 (빼고 있던 값 ${lag}ms)`);
+                const mine = learned[dev.key] ||= {};
+                mine[kind] = [...(mine[kind] || []), early].slice(-5);
+                try { localStorage.setItem(LAG_KEY, JSON.stringify(learned)); } catch (e) { /* 무시 */ }
+            }
+            if (playing) kind = Math.abs(early) > 1500 ? "seek" : "report"; // report: 듣는 중에 새로 알려준 정확한 위치
+        }
+        anchor = { id, base, at, kind, playing, key: dev.key };
+    }
+    // 배운 차이를 지금 곡에 적용. 새로 정확한 위치를 받으면 되돌림
+    function applyLag() {
+        const want = anchor && now && anchor.key === now.key ? lagFor(now.key, anchor.kind) : 0;
+        if (want === lag || !now || !ready()) return;
+        lag = want;
+        writeGlobal((offsets[now.key] || 0) + lag);
+    }
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(offsets)); } catch (e) { /* 무시 */ } };
     function record(msg) {
         console.log(LOG, msg);
@@ -73,10 +120,11 @@
             now = dev;
             if (!Number.isFinite(offsets[dev.key])) {
                 // 처음 보는 기기는 지금 값에서 시작
-                offsets[dev.key] = readGlobal();
+                offsets[dev.key] = readGlobal() - lag;
                 save();
             }
             tune = null;
+            lag = 0;
             if (readGlobal() !== offsets[dev.key]) writeGlobal(offsets[dev.key]);
             pending = null;
             if (from) record(`${from.name} → ${dev.name}: ${offsets[dev.key]}ms`);
@@ -86,7 +134,7 @@
     // 설정이나 다른 곳에서 전체 싱크를 직접 바꾸면 지금 기기 값으로 기억
     function onOutsideChange(value) {
         if (writing || !now || device().key !== now.key) return;
-        const ms = Math.round(Number(value));
+        const ms = Math.round(Number(value)) - lag;
         if (!Number.isFinite(ms) || offsets[now.key] === ms) return;
         offsets[now.key] = ms;
         save();
@@ -100,7 +148,7 @@
         const value = Math.max(-LIMIT, Math.min(LIMIT, Math.round(ms)));
         offsets[now.key] = value;
         save();
-        writeGlobal(value);
+        writeGlobal(value + lag);
         paint();
     }
     // 같은 쪽을 계속 누르면 같은 폭, 반대쪽을 누르면 폭이 반으로 줄어듦
@@ -195,6 +243,7 @@
     }
 
     setInterval(sync, 400);
+    setInterval(() => { try { watchSpeaker(); applyLag(); } catch (e) { console.warn(LOG, e); } }, 150);
     sync();
-    window.__ivlDeviceDelay = { sync, nudge, setOffset, device, offsets };
+    window.__ivlDeviceDelay = { sync, nudge, setOffset, device, offsets, learned, getLag: () => ({ lag, anchor }) };
 })();
