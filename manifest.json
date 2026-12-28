@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T06:58:58Z",
+  "updated": "2026-12-28T07:20:27Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -14,6 +14,20 @@
       "version": "1.1.1",
       "notes": "켜져 있어도 새 버전을 1분 안에 알려줌 (Spotify 창으로 돌아오면 바로 확인)",
       "sha256": "30B92EBCEE5C06F1D63C1495E31075E02899CF126DBCE431F73B2566CAC00465"
+    },
+    {
+      "file": "ivLyricsAiLyricSync.js",
+      "name": "AI 가사 싱크",
+      "version": "1.0.0",
+      "notes": "하단 싱크 바에 'AI로 조절하기' 추가 (누른 곡만 가사 싱크 자동 조절)",
+      "sha256": "E59C1F4F108594DCBE69316457BF8A8D47CBFA52F6EA5AC019409443F682D257"
+    },
+    {
+      "file": "ivLyricsAiVideoSync.js",
+      "name": "AI 영상 싱크",
+      "version": "1.0.0",
+      "notes": "영상 싱크 바에 'AI로 조절하기'와 '모두에게 공유' 추가 (Gemini 키 필요)",
+      "sha256": "6684E161BD4F0C416D6A902F6B9B4CE6546A33DE61CDFBB708BAB729C787A22C"
     },
     {
       "file": "ivLyricsDeviceConnect.js",
@@ -49,6 +63,13 @@
       "version": "1.3.0",
       "notes": "로컬파일 LRC/TXT 가사 싱크·번역, 유튜브 링크 팝업 숨기기",
       "sha256": "9E0EA115C166D7EF2AE90B753F64DEE06CEC95273478F277AA6E56D651D30041"
+    },
+    {
+      "file": "ivLyricsMvOnly.js",
+      "name": "뮤비 아니면 앨범커버",
+      "version": "1.0.0",
+      "notes": "뮤비가 아닌 영상은 10초 뒤 그 곡만 앨범커버 배경으로 전환",
+      "sha256": "123CD9959064955236B457C5812DEC2CE0CC845684F01E9BD1613985D39EF674"
     },
     {
       "file": "localcast.js",

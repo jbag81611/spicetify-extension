@@ -37,5 +37,17 @@
       "notes": "C:\\LocalCast 의 AirPlay 전송·보조 프로그램 (localcast.js와 같이 업데이트)",
       "install_dir": "LocalCast"
     }
+  },
+  "ivLyricsAiLyricSync.js": {
+    "name": "AI 가사 싱크",
+    "notes": "하단 싱크 바에 'AI로 조절하기' 추가 (누른 곡만 가사 싱크 자동 조절)"
+  },
+  "ivLyricsAiVideoSync.js": {
+    "name": "AI 영상 싱크",
+    "notes": "영상 싱크 바에 'AI로 조절하기'와 '모두에게 공유' 추가 (Gemini 키 필요)"
+  },
+  "ivLyricsMvOnly.js": {
+    "name": "뮤비 아니면 앨범커버",
+    "notes": "뮤비가 아닌 영상은 10초 뒤 그 곡만 앨범커버 배경으로 전환"
   }
 }
