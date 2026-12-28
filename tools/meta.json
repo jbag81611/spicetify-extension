@@ -29,7 +29,7 @@
   },
   "localcast.js": {
     "name": "LocalCast",
-    "notes": "'LocalCast 설정' 메뉴 로고를 상단 LocalCast 버튼과 같은 것으로 바꿈"
+    "notes": "Spotify를 껐다 켠 뒤 PC 볼륨이 스피커 볼륨으로 바뀌던 문제 고침"
   },
   "packages": {
     "localcast": {

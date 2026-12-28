@@ -11,7 +11,7 @@
     await new Promise((r) => setTimeout(r, 300));
   }
 
-  const VERSION = "v52.10-airplay";
+  const VERSION = "v52.11-airplay";
   const HELPER = "http://127.0.0.1:8765";
   const STORE_KEY = "localcast:enabled";
   const TAG = "[LocalCast]";
@@ -869,6 +869,8 @@
         }
         mode = "connect";
         if (active) speakerId = active.id;
+        // 스피커로 듣는 동안 PC 볼륨을 따로 맡아 둠: Spotify를 껐다 켜서 PC로 돌아오면 스피커 볼륨이 PC에 남기 때문에 이 값으로 복원
+        if (active && typeof pcVolBefore !== "number" && typeof lastPcVol === "number") savePcVol(lastPcVol);
         let cv = Spicetify.Player.getVolume();
         if (typeof cv === "number" && active && !userVol(2500)) {
           const g = spkGuard && Date.now() < spkGuard.until ? spkGuard : null;
@@ -919,6 +921,8 @@
       } else if (active) {
         mode = active.id === lid ? "pc" : "idle";
         if (mode === "pc") { if (!pcSince) pcSince = Date.now(); } else pcSince = 0;
+        // PC로 돌아온 뒤 사용자가 직접 볼륨을 바꿨으면 그 값을 그대로 둠
+        if (mode === "pc" && typeof pcVolBefore === "number" && userVolAt > pcSince) savePcVol(null);
         // 이전에 되돌리지 못한 PC 볼륨이 남아 있으면, PC가 2초 이상 확실히 재생 기기일 때 복원
         if (mode === "pc" && typeof pcVolBefore === "number") { if (Date.now() - pcSince > 2000) restorePcVol("PC 재생"); }
         else if (mode === "pc" && Date.now() - pcSince > 2000 && isPcActiveNow()) rememberPcVol(Spicetify.Player.getVolume());

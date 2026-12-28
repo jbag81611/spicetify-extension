@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:02:37Z",
+  "updated": "2026-12-28T18:07:34Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -88,9 +88,9 @@
     {
       "file": "localcast.js",
       "name": "LocalCast",
-      "version": "52.10",
-      "notes": "'LocalCast 설정' 메뉴 로고를 상단 LocalCast 버튼과 같은 것으로 바꿈",
-      "sha256": "410796E4E96D4BCD2FC69B1E27B65693B4BC634AAADDECBAAB7BB5DD3E122224"
+      "version": "52.11",
+      "notes": "Spotify를 껐다 켠 뒤 PC 볼륨이 스피커 볼륨으로 바뀌던 문제 고침",
+      "sha256": "DD8DDCB0A0418510912A3C02DFD0B554E6956BF04AB40EBA502AA67F0CA04960"
     }
   ],
   "packages": [
@@ -159,8 +159,8 @@
         },
         {
           "path": "localcast.js",
-          "sha256": "410796E4E96D4BCD2FC69B1E27B65693B4BC634AAADDECBAAB7BB5DD3E122224",
-          "size": 135629
+          "sha256": "DD8DDCB0A0418510912A3C02DFD0B554E6956BF04AB40EBA502AA67F0CA04960",
+          "size": 136118
         },
         {
           "path": "localcast_helper.py",
