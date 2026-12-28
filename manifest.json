@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T20:12:48Z",
+  "updated": "2026-12-28T20:15:11Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.7.1",
-      "notes": "For·yet·as처럼 특이하게 쓰인 말의 뜻과 역할 설명 추가",
-      "sha256": "AF1A9B4601E3D4BE4AE981C8FC4A5F77C829ECCDED50DB5F9EF3653874F3FBF8"
+      "version": "1.7.2",
+      "notes": "간접의문문·가정법·관계사 등 어려운 문법은 빠짐없이 설명",
+      "sha256": "8D5C3E3EA78116F16AC243E4452ECA3B16830FCAEEA76A6AA9F0BA67641FA9FB"
     },
     {
       "file": "ivLyricsHideCredits.js",
