@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.1.4
+// VERSION: 2.1.5
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -229,7 +229,13 @@
     let realIds = {};
     try { realIds = JSON.parse(localStorage.getItem(IDS_KEY)) || {}; } catch (e) { /* 무시 */ }
     let looking = null;
+    // 임시 기기를 자주 등록하면 계정에 이상한 접속으로 보일 수 있어, 모르는 스피커일 때만 찾고 6시간에 한 번을 넘기지 않음
+    const ASKED_KEY = "connectKeeper:idsAskedAt";
     function lookupIds() {
+        if (!looking) {
+            if (Date.now() - (Number(localStorage.getItem(ASKED_KEY)) || 0) < 6 * 3600000) return Promise.resolve();
+            try { localStorage.setItem(ASKED_KEY, String(Date.now())); } catch (e) { return Promise.resolve(); }
+        }
         looking ||= (async () => {
             const key = token();
             if (!key) throw new Error("토큰 없음");
@@ -272,7 +278,7 @@
         });
         if (res.ok) return true;
         const text = await res.text().catch(() => "");
-        if (res.status === 404) { delete realIds[target.name]; lookupIds(); }
+        if (res.status === 404) { delete realIds[target.name]; try { localStorage.setItem(IDS_KEY, JSON.stringify(realIds)); } catch (e) { /* 무시 */ } lookupIds(); }
         throw new Error(`${res.status} ${text.slice(0, 100)}`);
     }
     // PC가 이미 연결을 놓았으면 PC용 명령은 PC에서만 움직이므로, 스피커를 지정해서 직접 보냄
@@ -405,8 +411,7 @@
     }
     run();
     try { localStorage.removeItem("connectKeeper:soft"); } catch (e) { /* 무시 */ }
-    setTimeout(lookupIds, 4000); // 켤 때마다 최신 ID로
-    record(`2.1.4 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
+    record(`2.1.5 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;
