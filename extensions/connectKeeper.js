@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.1.3
+// VERSION: 2.1.4
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -133,7 +133,7 @@
             return s;
         }
         if (!masking() || p.uri.startsWith("spotify:local:")) return s;
-        if (keyOf(s) !== track.key) track = { key: keyOf(s), at: now - LAG_MS };
+        if (keyOf(s) !== track.key) track = { key: keyOf(s), at: hold?.nextAt ?? now - LAG_MS };
         const recent = now - onSpeakerAt < 10000;
         if (p.bad && recent && gaveUp !== p.key) { startHold(true); return smooth(s); }
         if (!p.bad && !p.paused) { track.at = now - p.pos; good = s; return s; }
@@ -159,6 +159,16 @@
         if (gates.기기 && connected(gates.기기.raw)) { const p = playback(); if (p && !p.paused && !p.bad) onSpeakerAt = Date.now(); }
         if (!hold) return;
         const took = Date.now() - hold.at;
+        // 새 곡 소식 없이 연결만 끊기는 경우도 있음: 직접 PC로 바꿨다면 PC 재생 소식이 바로 오는데 그게 없고, 앞 곡은 이미 끝난 시각임.
+        // 스피커는 다음 곡을 재생 중이므로 앞 곡이 끝난 때부터 센 위치를 보냄
+        if (!hold.sure && !fixing && took > 400 && !devices().speaker && seen?.id && good && !(gates.재생?.at >= hold.at)) {
+            const endAt = track.at + (Number(good.duration) || 0);
+            const p = playback();
+            if (p && !p.paused && endAt > 0 && Date.now() > endAt + 200 && Date.now() < endAt + 8000 && gaveUp !== p.key) {
+                hold.nextAt = seen.startedAt = endAt;
+                fix(p);
+            }
+        }
         if (fixing) hold.sure = true;
         // 통로마다 소식이 따로 오므로 기기 소식을 전하는 통로가 모두 스피커로 돌아온 뒤에 놓음
         const back = healthy() && (connected(gates.녹색바?.raw ?? gates.기기?.raw) || took > 3000);
@@ -199,7 +209,7 @@
         if (changed) {
             seen.key = song.key;
             // 막 바뀐 순간에는 위치나 길이가 아직 엉뚱할 수 있으므로 말이 되는 값만 씀
-            seen.startedAt = !song.bad && song.dur > 0 && song.pos <= song.dur && !song.paused ? now - song.pos : now - LAG_MS;
+            seen.startedAt = !song.bad && song.dur > 0 && song.pos <= song.dur && !song.paused ? now - song.pos : hold?.nextAt ?? now - LAG_MS;
             seen.changedAt = now;
             seen.provider = song.provider;
         } else if (song && speaker && !song.bad && !song.paused && song.dur > 0 && song.pos <= song.dur) {
@@ -396,7 +406,7 @@
     run();
     try { localStorage.removeItem("connectKeeper:soft"); } catch (e) { /* 무시 */ }
     setTimeout(lookupIds, 4000); // 켤 때마다 최신 ID로
-    record(`2.1.3 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
+    record(`2.1.4 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;
