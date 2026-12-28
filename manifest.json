@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T14:20:46Z",
+  "updated": "2026-12-28T14:29:06Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -11,9 +11,9 @@
     {
       "file": "extUpdater.js",
       "name": "확장 업데이트",
-      "version": "1.2.1",
-      "notes": "프로필 메뉴 정리 (켜고 끄기는 확장 관리에서), 새로고침 버튼 위치 조정",
-      "sha256": "1BA81B70B789C1222A1BA29AFA7E8A30D8692E212DE8BB28766FACA5C2D7374E"
+      "version": "1.2.2",
+      "notes": "프로필 메뉴에 '내 업데이트'가 두 줄로 나오던 문제 수정",
+      "sha256": "2596D5252F0D1482F0772E03B972DC1E32D7514CA0A47893223A1C3E4BEA2E7B"
     },
     {
       "file": "ivLyricsAiLyricSync.js",
@@ -81,9 +81,9 @@
     {
       "file": "localcast.js",
       "name": "LocalCast",
-      "version": "52.8",
-      "notes": "로컬파일을 AirPlay로 재생 (이번엔 메뉴 순서만 정리)",
-      "sha256": "B8FF2D006ACD978FF6E0861F1C16FCC609D0169F47297DB5A6B6EDA5AB4E1EB8"
+      "version": "52.9",
+      "notes": "'LocalCast 설정' 메뉴에 로고 추가",
+      "sha256": "F15AE00923E756A25AF29442FD60E3336919C7CDBCA8F753416EAAE9EA8448E4"
     }
   ],
   "packages": [
@@ -152,8 +152,8 @@
         },
         {
           "path": "localcast.js",
-          "sha256": "B8FF2D006ACD978FF6E0861F1C16FCC609D0169F47297DB5A6B6EDA5AB4E1EB8",
-          "size": 135395
+          "sha256": "F15AE00923E756A25AF29442FD60E3336919C7CDBCA8F753416EAAE9EA8448E4",
+          "size": 135756
         },
         {
           "path": "localcast_helper.py",

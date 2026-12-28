@@ -1,7 +1,7 @@
 // NAME: 확장 업데이트
 // AUTHOR: 지훈
 // DESCRIPTION: GitHub 저장소에 확장 새 버전이 올라오면 알려주고, 버튼 한 번으로 PowerShell 업데이트를 실행합니다.
-// VERSION: 1.2.1
+// VERSION: 1.2.2
 //
 // - Spotify를 켤 때, 그 뒤 10초마다, Spotify 창으로 돌아올 때 새 버전을 확인합니다.
 //   LocalCast 보조 프로그램이 저장소의 최신 커밋 번호를 대신 읽어 줌 (횟수 제한·캐시 없음) → 바뀌었을 때만 manifest.json을 받음.
@@ -343,7 +343,7 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         let n;
         while ((n = walker.nextNode())) {
-            if (HEADINGS.includes((n.nodeValue || "").trim())) return n.parentElement;
+            if (HEADINGS.includes((n.nodeValue || "").trim()) && !n.parentElement?.closest(".ext-upd-menu-head")) return n.parentElement;
         }
         return null;
     }
@@ -352,26 +352,27 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
         for (const root of roots) {
             if (root.closest(".ext-upd-overlay")) continue;
             const heading = findHeading(root);
-            // "내 업데이트" 제목 바로 옆에 새로고침 버튼
-            if (heading && !root.querySelector(".ext-upd-refresh")) heading.append(refreshButton());
-            if (root.querySelector(".ext-upd-menu")) continue;
-            let anchor = heading;
-            if (!anchor) {
-                // "내 업데이트"가 없는 메뉴: 프로필 메뉴(LocalCast/로그아웃 항목이 있는 메뉴)면 맨 아래에 붙임
-                const isProfile = /로그아웃|Log out/.test(root.textContent || "");
-                const menu = isProfile && root.querySelector("ul[role='menu'], [role='menu']");
-                if (!menu) continue;
-                if (!root.querySelector(".ext-upd-refresh")) {
+            const isProfile = /로그아웃|Log out/.test(root.textContent || "");
+            const menu = isProfile && root.querySelector("ul[role='menu'], [role='menu']");
+            if (menu) {
+                // 프로필 메뉴: 제목은 버튼이 붙은 것 하나만 둠. Spotify 제목은 늦게 뜨기도 해서 뜰 때마다 숨김
+                if (!root.querySelector(".ext-upd-menu-head")) {
                     const head = el("div", "ext-upd-menu-head", "내 업데이트");
                     head.append(refreshButton());
-                    menu.append(head);
+                    const box = el("div", "ext-upd-menu");
+                    fillMenu(box);
+                    const block = heading && [...menu.children].find((c) => c.contains(heading));
+                    if (block) block.before(head, box);
+                    else menu.append(head, box);
                 }
-                const box = el("div", "ext-upd-menu");
-                fillMenu(box);
-                menu.append(box);
+                if (heading && heading.style.display !== "none") heading.style.display = "none";
                 continue;
             }
-            // 제목 줄 전체 다음에 넣음
+            if (!heading) continue;
+            // 프로필 메뉴가 아닌 곳의 "내 업데이트": 제목 옆에 버튼, 아래에 목록
+            if (!root.querySelector(".ext-upd-refresh")) heading.append(refreshButton());
+            if (root.querySelector(".ext-upd-menu")) continue;
+            let anchor = heading;
             while (anchor.parentElement && anchor.parentElement !== root && anchor.parentElement.children.length === 1) anchor = anchor.parentElement;
             const box = el("div", "ext-upd-menu");
             fillMenu(box);

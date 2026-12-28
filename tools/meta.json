@@ -5,7 +5,7 @@
   },
   "extUpdater.js": {
     "name": "확장 업데이트",
-    "notes": "프로필 메뉴 정리 (켜고 끄기는 확장 관리에서), 새로고침 버튼 위치 조정"
+    "notes": "프로필 메뉴에 '내 업데이트'가 두 줄로 나오던 문제 수정"
   },
   "ivLyricsDeviceConnect.js": {
     "name": "기기 연결",
@@ -29,7 +29,7 @@
   },
   "localcast.js": {
     "name": "LocalCast",
-    "notes": "로컬파일을 AirPlay로 재생 (이번엔 메뉴 순서만 정리)"
+    "notes": "'LocalCast 설정' 메뉴에 로고 추가"
   },
   "packages": {
     "localcast": {

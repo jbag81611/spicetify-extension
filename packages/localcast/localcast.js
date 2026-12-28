@@ -11,7 +11,7 @@
     await new Promise((r) => setTimeout(r, 300));
   }
 
-  const VERSION = "v52.8-airplay";
+  const VERSION = "v52.9-airplay";
   const HELPER = "http://127.0.0.1:8765";
   const STORE_KEY = "localcast:enabled";
   const TAG = "[LocalCast]";
@@ -2331,7 +2331,9 @@
 
   try {
     if (Spicetify.Menu && Spicetify.Menu.Item) {
-      const menuItem = new Spicetify.Menu.Item("LocalCast 설정", false, () => { openSettings(); });
+      // 소리가 나오는 스피커 모양
+      const icon = '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="1.5" y="1.5" width="8" height="13" rx="1.75"/><circle cx="5.5" cy="9.9" r="2"/><path d="M11.7 5.6a3.6 3.6 0 0 1 0 4.8"/><path d="M13.6 3.7a6.3 6.3 0 0 1 0 8.6"/></g><circle cx="5.5" cy="4.9" r="1"/>';
+      const menuItem = new Spicetify.Menu.Item("LocalCast 설정", false, () => { openSettings(); }, icon);
       menuItem.register();
       (window.__jihoonMenu ||= []).push(menuItem);
     }
