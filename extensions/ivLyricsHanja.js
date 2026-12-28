@@ -1,11 +1,12 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
-// DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나 단어는 뜻을 보여줌
-// VERSION: 1.2.1
+// DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
+// VERSION: 1.3.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
 //    히라가나·가타카나 단어는 단어째로 묶어서 뜻·읽는 법·기본형(외래어는 원어)을 보여줌.
+//  - 영어(로마자) 단어: 이 가사에서의 뜻·발음·기본형, 숙어로 쓰였으면 숙어 뜻까지. 어느 나라 곡에 섞여 있어도 됨.
 //  - 중국어 곡: 한 글자씩. 광둥어·보통화 중 그 노래에 맞는 줄에 색칠. 틀렸으면 다른 줄을 누르면 바뀌고 그 곡은 기억함.
 //  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
 //  - 닫기: ✕, Esc, 바깥 클릭. 곡이 바뀌어도 닫힘.
@@ -30,6 +31,8 @@
     const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々]/;
     const KANA = /[ぁ-ゖァ-ヺ]/;
     const JP = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々ぁ-ゖァ-ヺー]/; // 일본어 단어를 이루는 글자
+    const LATIN = /[A-Za-zÀ-ÖØ-öø-ɏ]/;
+    const PICK = new RegExp(`${JP.source}|${LATIN.source}`); // 우클릭할 수 있는 글자
     const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
     const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 용량 초과 등 */ } };
     let enabled = load(ENABLED_KEY, 1) !== 0;
@@ -11428,12 +11431,12 @@
         const root = mainOf(el);
         if (!root) return null;
         const nodes = textNodes(root), text = nodes.map((n) => n.data).join("");
-        if (!JP.test(text)) return null;
+        if (!PICK.test(text)) return null;
         const ruby = el.closest("ruby");
         let at = 0;
         for (const node of nodes) {
             for (let i = 0; i < node.data.length; i++) {
-                if (!JP.test(node.data[i])) continue;
+                if (!PICK.test(node.data[i])) continue;
                 const range = rangeOf(node, i);
                 for (const b of range.getClientRects()) {
                     const inX = e.clientX >= b.left && e.clientX <= b.right;
@@ -11508,7 +11511,9 @@
         guessed.set(text, out);
         return out;
     }
+    const enWords = (text) => [...text.matchAll(/[A-Za-zÀ-ÖØ-öø-ɏ]+(?:[-'’][A-Za-zÀ-ÖØ-öø-ɏ]+)*(?:(?<=in)['’])?/g)].map((m) => ({ from: m.index, len: m[0].length }));
     function wordAt(lang, text, at) {
+        if (lang === "en") return enWords(text).find((w) => at >= w.from && at < w.from + w.len) || { from: at, len: 1 };
         if (lang !== "ja") return { from: at, len: 1 };
         const w = lookup("ja", text, at);
         if (w) return { from: w.from, len: w.word.length };
@@ -11553,7 +11558,7 @@
         if (!w) return null;
         const i = at - w.from;
         // pre: 미리 찾아 둔 것 (훈음은 아직 안 물어봄)
-        return lang === "ja" ? { ...w, pre: 1 } : { word: w.word, from: w.from, ko: w.ko, pin: w.pin[i] || "", jyut: w.jyut[i] || "", song: line.s || "", hun: "", pre: 1 };
+        return lang !== "zh" ? { ...w, pre: 1 } : { word: w.word, from: w.from, ko: w.ko, pin: w.pin[i] || "", jyut: w.jyut[i] || "", song: line.s || "", hun: "", pre: 1 };
     }
     function providers() {
         try {
@@ -11641,9 +11646,22 @@
     const kanaOnly = (t) => /^[ぁ-ゖァ-ヺー]+$/.test(t || "");
     // 기본형(なった → なる) 또는 외래어의 원어(キス → kiss)
     const baseOf = (word, v) => { const t = String(v || "").trim().slice(0, 40); return t !== word && (/^[\u3400-\u9fff々ぁ-ゖァ-ヺー]+$/.test(t) || (/^[ァ-ヺー・]+$/.test(word) && /^[A-Za-zÀ-ÿ' -]{2,}$/.test(t))) ? t : ""; };
+    // [단어, 뜻, 발음기호, 한글 발음, 기본형, 숙어, 숙어 뜻]
+    const plainWord = (t) => t.toLowerCase().replace(/[’`]/g, "'").replace(/^'|'$/g, "");
+    function english(word, from, row) {
+        const v = row.map((x) => String(x ?? "").trim().slice(0, 60));
+        const base = plainWord(v[4] || "") !== plainWord(word) && LATIN.test(v[4] || "") ? v[4] : "";
+        const phrase = /\s/.test(v[5] || "") && v[6] ? v[5] : "";
+        return { word, from, ko: v[1] || "", ipa: (v[2] || "").replace(/^[/[]|[/\]]$/g, ""), say: /^[가-힣ㄱ-ㅎ ]+$/.test(v[3] || "") ? v[3] : "", base, phrase, phraseKo: phrase ? v[6] : "" };
+    }
     // ----- 답 확인: 단어가 정말 이 줄의 그 자리에 있을 때만 받음
     function accept(lang, text, at, row) {
         if (Array.isArray(row?.[0])) row = row[0];
+        if (lang === "en") {
+            if (!Array.isArray(row) || !row[1]) throw new Error("응답 형식이 맞지 않아요");
+            const w = wordAt("en", text, at);
+            return english(text.slice(w.from, w.from + w.len), w.from, row);
+        }
         if (!Array.isArray(row) || row.some((v) => typeof v !== "string")) throw new Error("응답 형식이 맞지 않아요");
         row = row.map((v) => v.trim().slice(0, 40));
         let from = -1;
@@ -11658,18 +11676,24 @@
 
     // ----- 가사 전체를 미리 물어보기
     const asked = new Map(); // "언어|가사 줄" → 진행 중인 요청
-    function linesOnScreen() {
+    function linesOnScreen(re) {
         const out = new Set();
         for (const el of document.querySelectorAll(LINE)) {
             const m = mainOf(el);
             if (!m) continue;
             const t = textNodes(m).map((n) => n.data).join("");
-            if (JP.test(t) && t.length <= 200) out.add(t);
+            if (re.test(t) && t.length <= 200) out.add(t);
         }
         return [...out];
     }
+    const EN_FIELDS = `Fields: 1 word as written; 2 short Korean meaning as used in this line, max 14 characters; 3 IPA without slashes; 4 pronunciation in Hangul; 5 dictionary form if inflected, contracted or slang (gave: give, gonna: going to, lovin': loving), otherwise empty; 6 the idiom or phrasal verb in its dictionary form ONLY if the word is part of one in this line, otherwise empty; 7 its short Korean meaning, otherwise empty.`;
     function batchPrompt(lang, lines) {
         const list = lines.map((t, i) => `${i}: ${t}`).join("\n");
+        if (lang === "en") return `You explain English (or other Latin-script) words in song lyrics to a Korean learner.\n${songLine()}\nLyric lines:\n${list}
+For every line, list its words in order, exactly as written. Skip articles, personal pronouns, forms of be, bare interjections and non-Latin text.
+${EN_FIELDS}
+Output compact JSON only: {"l":[[line number,[["word","meaning","ipa","hangul","base","phrase","phrase meaning"],...]],...]}
+Example: 0: I never gave up on you -> {"l":[[0,[["never","결코 ~않다","ˈnevər","네버","","",""],["gave","포기했다","ɡeɪv","게이브","give","give up on","~를 포기하다"],["up","(give up on의 일부)","ʌp","업","","give up on","~를 포기하다"]]]]}`;
         return lang === "ja"
             ? `You explain the words of Japanese lyrics to a Korean learner.\n${songLine()}\nLyric lines:\n${list}
 Split every line into words, in order, covering all Japanese text (kanji, hiragana and katakana). Keep each word exactly as written in the line.
@@ -11687,6 +11711,19 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         for (const [no, words] of Array.isArray(json?.l) ? json.l : []) {
             const text = lines[Number(no)], out = [];
             if (!text || !Array.isArray(words)) continue;
+            if (lang === "en") {
+                const own = enWords(text);
+                let k = 0;
+                for (const row of words) {
+                    if (!Array.isArray(row)) continue;
+                    const i = own.findIndex((w, n2) => n2 >= k && plainWord(text.slice(w.from, w.from + w.len)) === plainWord(String(row[0] || "")));
+                    if (i < 0 || !row[1]) continue;
+                    k = i + 1;
+                    out.push(english(text.slice(own[i].from, own[i].from + own[i].len), own[i].from, row));
+                }
+                if (out.length) { known.set(`en|${text}`, { ...known.get(`en|${text}`), w: out }); n++; }
+                continue;
+            }
             let pos = 0;
             for (const row of words) {
                 if (!Array.isArray(row) || typeof row[0] !== "string" || !row[0]) continue;
@@ -11707,7 +11744,7 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         }
         if (n) saveAi();
     }
-    const CHUNK = { ja: 6, zh: 10 }, MAX_AT_ONCE = 6;
+    const CHUNK = { ja: 6, zh: 10, en: 6 }, MAX_AT_ONCE = 6;
     let running = 0;
     const queue = [];
     function pump() {
@@ -11718,12 +11755,12 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         }
     }
     // first: 지금 보고 있는 줄. 그 줄이 든 묶음부터 물어봄
-    function warm(first) {
-        const lang = language(first);
+    function warm(first, lang) {
         if (lang === "ko" || !gemini()) return;
-        const now = uri(), need = (t) => !asked.has(`${lang}|${t}`) && !known.get(`${lang}|${t}`)?.w && (lang === "ja" ? JP : HAN).test(t);
-        const all = linesOnScreen(), at = Math.max(0, all.indexOf(first));
-        const lines = [...all.slice(at), ...all.slice(0, at)].filter(need);
+        const now = uri(), re = { ja: JP, zh: HAN, en: LATIN }[lang], need = (t) => !asked.has(`${lang}|${t}`) && !known.get(`${lang}|${t}`)?.w && re.test(t);
+        const all = linesOnScreen(re), at = Math.max(0, all.indexOf(first));
+        // 영어는 단어가 많아서 보고 있는 줄부터 여섯 줄씩만
+        const lines = lang === "en" ? (need(first) ? all.slice(at, at + CHUNK.en).filter(need) : []) : [...all.slice(at), ...all.slice(0, at)].filter(need);
         for (let i = 0; i < lines.length; i += CHUNK[lang]) {
             const part = lines.slice(i, i + CHUNK[lang]), prompt = batchPrompt(lang, part);
             const work = new Promise((done) => {
@@ -11745,7 +11782,11 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         const mark = `${text.slice(0, at)}【${ch}】${text.slice(at + 1)}`;
         const song = `${songLine()}\nLyric line: ${text}\nTarget character (marked with 【】, position ${at}): ${mark}\n`;
         const hun = needHun ? `, "${ch}의 한국 훈음 (예: 별 성)"` : "";
-        const prompt = lang === "ja"
+        const prompt = lang === "en" ? `You explain English (or other Latin-script) words in song lyrics to a Korean learner.\n${song}Target word: ${(() => { const w = wordAt("en", text, at); return text.slice(w.from, w.from + w.len); })()}
+${EN_FIELDS}
+Output compact JSON only, one row for the target word: {"l":[["word","meaning","ipa","hangul","base","phrase","phrase meaning"]]}
+Example: I never 【g】ave up on you -> {"l":[["gave","포기했다","ɡeɪv","게이브","give","give up on","~를 포기하다"]]}`
+            : lang === "ja"
             ? `You explain kanji in Japanese lyrics to a Korean learner.\n${song}
 Find the word in this line that contains the target character. A conjugated verb or adjective is one word together with its okurigana, auxiliaries and endings. A particle is a word of its own.
 Output compact JSON only: {"l":[["word exactly as written in the line","hiragana as pronounced in this line","short Korean meaning, dictionary form, max 12 characters (for a particle: its role, like ~의)","dictionary form if conjugated; for a katakana loanword the original foreign word; otherwise empty string"${hun}]]}
@@ -11809,6 +11850,10 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         const w = info?.word ? { from: info.from, len: info.word.length } : wordAt("ja", hit.text, hit.at);
         const word = hit.text.slice(w.from, w.from + w.len);
         return { kana: true, from: w.from, len: w.len, word, read: info?.read || (kanaOnly(word) ? toHira(word) : ""), ko: info?.ko || "", base: info?.base || "" };
+    }
+    function enModel(hit, info) {
+        const w = wordAt("en", hit.text, hit.at);
+        return { en: true, ...info, from: w.from, len: w.len, word: hit.text.slice(w.from, w.from + w.len), ko: info?.ko || "" };
     }
     const withHun = (k, info) => (k.hun ? k : { ...k, hun: info?.hun || "" });
     function zhModel(hit, info) {
@@ -11939,6 +11984,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
 .hj-tone { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .hj-say + .hj-foot { margin-top: 6px; }
 .ivl-hanja.is-kana { width: max-content; min-width: 230px; max-width: 392px; padding-bottom: 14px; }
+.ivl-hanja [lang=en] { font-family: "Noto Sans", "Segoe UI", sans-serif; }
 .ivl-hanja.is-kana .hj-main > .hj-dim { white-space: normal; }
 .hj-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: visible; }
 .hj-box { position: absolute; left: 0; top: 0; border-radius: 8px; background: var(--hj-mark, rgba(255,255,255,.3)); pointer-events: none; }
@@ -12034,11 +12080,25 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         const { box, model: m, lang, wait } = pop;
         box.textContent = "";
         box.classList.toggle("is-word", !!m.parts);
-        box.classList.toggle("is-kana", !!m.kana);
+        box.classList.toggle("is-kana", !!(m.kana || m.en));
         const zh = langOf.simplified ? "zh-Hans" : "zh-Hant", glyph = lang === "ja" ? "ja" : lang === "zh" ? zh : "ko";
         const head = el("div", "hj-head"), main = el("div", "hj-main"), list = el("div", "hj-list");
         const waiting = () => el("span", "hj-wait", "뜻 찾는 중…");
-        if (m.kana) {
+        if (m.en) {
+            const top = el("div");
+            top.append(el("span", "hj-word", m.word, "en"));
+            const mean = el("span", "hj-mean", m.ko);
+            if (!m.ko) mean.append(wait ? waiting() : el("span", "hj-wait", "뜻을 찾지 못했어요"));
+            top.append(mean);
+            main.append(top);
+            const d = el("div", "hj-dim"), bits = [];
+            if (m.ipa || m.say) { const f = document.createDocumentFragment(); if (m.ipa) f.append(el("span", "", `/${m.ipa}/`, "en"), " "); f.append(m.say || ""); bits.push(f); }
+            if (m.base) { const f = document.createDocumentFragment(); f.append(/\s/.test(m.base) ? "원래 말 " : "기본형 ", el("b", "", m.base, "en")); bits.push(f); }
+            bits.forEach((f, i) => { if (i) d.append(" · "); d.append(f); });
+            if (bits.length) main.append(d);
+            head.append(main, buttons(m.word, ["en-us", "en"]));
+            if (m.phrase) { const f = el("div", "hj-foot"); f.append(el("b", "", m.phrase, "en"), ` · ${m.phraseKo}`); list.append(f); }
+        } else if (m.kana) {
             const top = el("div");
             top.append(el("span", "hj-word", m.word, "ja"));
             const mean = el("span", "hj-mean", m.ko);
@@ -12140,7 +12200,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     function setModel(info) {
         const { hit, lang } = pop;
         if (lang === "ja" && info?.word && !HAN.test(hit.ch)) settle(hit, lang);
-        pop.model = lang === "ja" ? (HAN.test(hit.ch) ? jaModel(hit, info) : kanaModel(hit, info)) : lang === "zh" ? zhModel(hit, info) : { from: hit.at, len: 1, ch: hit.ch, k: withHun(korean(hit.ch, "ko"), info), e: entry(hit.ch), rows: [], ko: "" };
+        pop.model = lang === "ja" ? (HAN.test(hit.ch) ? jaModel(hit, info) : kanaModel(hit, info)) : lang === "zh" ? zhModel(hit, info) : lang === "en" ? enModel(hit, info) : { from: hit.at, len: 1, ch: hit.ch, k: withHun(korean(hit.ch, "ko"), info), e: entry(hit.ch), rows: [], ko: "" };
         pop.word = wordAt(lang, hit.text, hit.at);
         render();
         pop.anchor = anchorOf(hit) || pop.anchor;
@@ -12314,7 +12374,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         wake();
     }
     function wake() { if (!looping && (pop || holds.length || hover)) looping = requestAnimationFrame(loop); }
-    const langFor = (hit) => { const l = language(hit.text); return l === "ko" && !HAN.test(hit.ch) ? "ja" : l; };
+    const langFor = (hit) => { if (LATIN.test(hit.ch)) return "en"; const l = language(hit.text); return l === "ko" && !HAN.test(hit.ch) ? "ja" : l; };
 
     async function open(hit) {
         const lang = langFor(hit);
@@ -12336,7 +12396,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         if (accent.uri !== uri()) readAccent().then((a) => { if (pop === my) paint(box, a); });
         if (!my.wait && !more) { if (lang === "zh") learnDialect(my, info0); return; }
         const asking = ask(lang, hit.text, hit.at, needHun);
-        warm(hit.text); // 나머지 줄도 미리
+        warm(hit.text, lang); // 나머지 줄도 미리
         const info = await asking;
         if (pop !== my) return;
         my.wait = false;
@@ -12386,7 +12446,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
             hover = hit && { root: hit.root, text: hit.text, at: hit.at, lang: langFor(hit) };
             if (hover) wake(); else drawBoxes("hover", null);
             clearTimeout(warmTimer);
-            if (hit && langFor(hit) !== "ko") warmTimer = setTimeout(() => { try { warm(hit.text); } catch (err) { console.warn(LOG, err); } }, 150); // 한자에 잠깐 멈추면 미리 물어봄
+            if (hit && langFor(hit) !== "ko") warmTimer = setTimeout(() => { try { warm(hit.text, langFor(hit)); } catch (err) { console.warn(LOG, err); } }, 150); // 한자에 잠깐 멈추면 미리 물어봄
         });
     }, { capture: true, passive: true });
 

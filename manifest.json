@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:34:05Z",
+  "updated": "2026-12-28T18:37:07Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.2.1",
-      "notes": "일본어 한자에 획수 대신 JLPT 급수 표시",
-      "sha256": "5050A069ADB21F6A052AAAF91AC68193D049DE651B267BD37B230BD0161B0F0C"
+      "version": "1.3.0",
+      "notes": "영어 단어도 우클릭하면 뜻·발음·기본형·숙어 뜻 표시",
+      "sha256": "A75B5D56F57EB6686AFDAECDA983723EC1697B62DB2704C95874749CE456FD42"
     },
     {
       "file": "ivLyricsHideCredits.js",
