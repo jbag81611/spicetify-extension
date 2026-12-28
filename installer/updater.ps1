@@ -44,6 +44,13 @@ function Spice-Output([string[]]$Arguments) {
 }
 function Spice-Run([string[]]$Arguments) {
     Cmd ("spicetify " + ($Arguments -join " "))
+    # 출력을 중간에서 받으면 진행 표시(- \ | /)가 줄마다 새로 찍히므로, 창에 직접 그리게 함.
+    # -Wait 대신 WaitForExit: -Wait는 spicetify가 켠 Spotify가 꺼질 때까지 기다림
+    if ($script:Spice -like "*.exe" -or $env:OS -ne "Windows_NT") {
+        $p = Start-Process -FilePath $script:Spice -ArgumentList $Arguments -NoNewWindow -PassThru
+        $p.WaitForExit()
+        return
+    }
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     try { & $script:Spice @Arguments 2>&1 | ForEach-Object { Write-Host "  $_" } } finally { $ErrorActionPreference = $old }
 }
