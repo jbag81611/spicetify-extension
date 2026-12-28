@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:50:21Z",
+  "updated": "2026-12-28T18:58:25Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.3.2",
-      "notes": "팝업 글꼴을 가사와 똑같이 맞춤",
-      "sha256": "428D253327CB8550C02AEEA1429F3BD2ECC0DC11B49D20D53418C75726209D76"
+      "version": "1.4.0",
+      "notes": "중국어도 단어로 묶어 보기, 발음을 켜면 한자마다 바로 위에 발음 표시",
+      "sha256": "43C2423B0A8A6D3A46E9569511D07122B313DC2B4F0DF4CFF2FBB26B353B5BA2"
     },
     {
       "file": "ivLyricsHideCredits.js",

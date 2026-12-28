@@ -1,13 +1,15 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.3.2
+// VERSION: 1.4.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
 //    히라가나·가타카나 단어는 단어째로 묶어서 뜻·읽는 법·기본형(외래어는 원어)을 보여줌.
 //  - 영어(로마자) 단어: 이 가사에서의 뜻·발음·기본형, 숙어로 쓰였으면 숙어 뜻까지. 어느 나라 곡에 섞여 있어도 됨.
-//  - 중국어 곡: 한 글자씩. 광둥어·보통화 중 그 노래에 맞는 줄에 색칠. 틀렸으면 다른 줄을 누르면 바뀌고 그 곡은 기억함.
+//  - 중국어 곡: 단어(安靜)면 단어 뜻과 글자마다 훈음·광둥어·보통화, 한 글자면 그 글자만. 그 노래에 맞는 쪽에 색칠.
+//    틀렸으면 다른 쪽을 누르면 바뀌고 그 곡은 기억함.
+//  - 중국어 곡에서 ivLyrics 메뉴 → 변환 → "발음"을 켜면, 한자마다 바로 위에 발음(보통화 병음 / 광둥어 월병)을 붙임.
 //  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
 //  - 닫기: ✕, Esc, 바깥 클릭. 곡이 바뀌어도 닫힘.
 //  - 고른 줄이 지나가면 지금 줄 바로 위에 붙잡아 둠. 팝업을 닫으면 다음 줄로 넘어갈 때 같이 올라가며 사라짐.
@@ -11406,7 +11408,7 @@
 
     // ---------- 화면에서 글자 찾기 ----------
     const LINE = "[class*='LyricsLine'], .lyrics-karaoke-line, [class*='vinyl-lyric']";
-    const SKIP = "rt, rp, sup, .lyrics-karaoke-char-reading, [class*='text-run-reading'], [class*='LyricsLine-phonetic'], [class*='LyricsLine-translation'], [class*='phonetic'], [class*='cultural'], .hj-held-rt";
+    const SKIP = "rt, rp, sup, .lyrics-karaoke-char-reading, [class*='text-run-reading'], [class*='LyricsLine-phonetic'], [class*='LyricsLine-translation'], [class*='phonetic'], [class*='cultural'], .hj-held-rt, .hj-py";
     function mainOf(el) {
         if (!el?.closest || el.closest(".ivl-hanja")) return null;
         const line = el.closest(LINE);
@@ -11432,7 +11434,7 @@
         if (!root) return null;
         const nodes = textNodes(root), text = nodes.map((n) => n.data).join("");
         if (!PICK.test(text)) return null;
-        const ruby = el.closest("ruby");
+        const ruby = el.closest("ruby, .hj-c, .lyrics-karaoke-char");
         let at = 0;
         for (const node of nodes) {
             for (let i = 0; i < node.data.length; i++) {
@@ -11491,8 +11493,8 @@
 
     // ---------- 단어 묶기 (일본어) ----------
     // AI가 나눠 준 단어가 있으면 그대로, 아직 없으면 브라우저의 단어 나누기로 어림잡음
-    let seg = null;
-    try { seg = new Intl.Segmenter("ja", { granularity: "word" }); } catch (e) { /* 글자별로 */ }
+    let seg = null, segZh = null;
+    try { seg = new Intl.Segmenter("ja", { granularity: "word" }); segZh = new Intl.Segmenter("zh", { granularity: "word" }); } catch (e) { /* 글자별로 */ }
     const guessed = new Map();
     const TAIL = /^(っ|た|て|って|え|べ|め|れ|け|げ|ね|まっ|まし|ます|ない|なく|なかっ|たら|たり|ちゃっ|てる|たい)$/;
     function guess(text) {
@@ -11514,6 +11516,11 @@
     const enWords = (text) => [...text.matchAll(/[A-Za-zÀ-ÖØ-öø-ɏ]+(?:[-'’][A-Za-zÀ-ÖØ-öø-ɏ]+)*(?:(?<=in)['’])?/g)].map((m) => ({ from: m.index, len: m[0].length }));
     function wordAt(lang, text, at) {
         if (lang === "en") return enWords(text).find((w) => at >= w.from && at < w.from + w.len) || { from: at, len: 1 };
+        if (lang === "zh") {
+            const w = lookup("zh", text, at);
+            if (w && HAN.test(w.word)) return { from: w.from, len: w.word.length };
+            for (const p of segZh ? segZh.segment(text) : []) if (at >= p.index && at < p.index + p.segment.length) return { from: p.index, len: p.segment.length };
+        }
         if (lang !== "ja") return { from: at, len: 1 };
         const w = lookup("ja", text, at);
         if (w) return { from: w.from, len: w.word.length };
@@ -11544,8 +11551,9 @@
     // "언어|가사 줄" → { w: [단어들], s: 광둥어/보통화, x: { 자리: 따로 물어본 답 } }
     try { localStorage.removeItem("ivl-hanja:ai:v1"); } catch (e) { /* 옛 형식 */ }
     const known = new Map(load(CACHE_KEY, []));
-    let saveTimer = 0;
+    let saveTimer = 0, savedCount = 0;
     function saveAi() {
+        savedCount++;
         while (known.size > 1200) known.delete(known.keys().next().value);
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => save(CACHE_KEY, [...known]), 500);
@@ -11859,9 +11867,18 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         return { en: true, ...info, from: w.from, len: w.len, word: hit.text.slice(w.from, w.from + w.len), ko: info?.ko || "" };
     }
     const withHun = (k, info) => (k.hun ? k : { ...k, hun: info?.hun || "" });
+    // 한 글자의 보통화·광둥어 읽기: AI가 알려준 것이 먼저, 없으면 사전에서 가장 흔한 것
+    function zhRead(ch, info) {
+        const e = entry(ch), t = e.trad && !e.trad.includes(ch) ? entry(e.trad[0]) : null;
+        return { e, pin: info?.pin || e.pin[0] || t?.pin[0] || "", jyut: info?.jyut || (t ? t.jyut[0] : "") || e.jyut[0] || "" };
+    }
     function zhModel(hit, info) {
-        const e = entry(hit.ch), t = e.trad && !e.trad.includes(hit.ch) ? entry(e.trad[0]) : null;
-        const pin = info?.pin || e.pin[0] || t?.pin[0] || "", jyut = info?.jyut || (t ? t.jyut[0] : "") || e.jyut[0] || "";
+        const w = wordAt("zh", hit.text, hit.at), word = hit.text.slice(w.from, w.from + w.len), chars = [...word];
+        if (chars.length > 1 && chars.length <= 6 && word.length === chars.length && chars.every((c) => HAN.test(c))) {
+            const parts = chars.map((ch, n) => ({ ch, me: w.from + n === hit.at, k: korean(ch, "zh"), ...zhRead(ch, w.from + n === hit.at ? info : lookup("zh", hit.text, w.from + n)) }));
+            return { zhWord: true, from: w.from, len: w.len, word, ko: info?.word === word ? info.ko : "", parts };
+        }
+        const { e, pin, jyut } = zhRead(hit.ch, info);
         return { from: hit.at, len: 1, ch: hit.ch, k: withHun(korean(hit.ch, "zh"), info), e, pin, jyut, ko: info?.ko || "", tail: info?.word && info.word !== hit.ch ? info.word : "" };
     }
 
@@ -11932,6 +11949,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     }
 
     // ---------- 팝업 ----------
+    const PAGE_CSS = ".lyrics-lyricsContainer-LyricsContainer";
     const style = document.createElement("style");
     style.id = "ivl-hanja-style";
     style.textContent = `
@@ -11989,6 +12007,19 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
 .ivl-hanja.is-kana { width: max-content; min-width: 230px; max-width: 392px; padding-bottom: 14px; }
 .ivl-hanja [lang=en] { font-family: var(--hj-lyric, "Segoe UI"), "Segoe UI", sans-serif; }
 .ivl-hanja.is-kana .hj-main > .hj-dim { white-space: normal; }
+.hj-say2 { display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 0; border-radius: 7px; background: transparent; color: #fff; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.hj-say2:hover { background: rgba(255,255,255,.09); }
+.hj-say2.is-song { background: var(--hj-tile); color: var(--hj-ink); }
+.hj-say2 .hj-label { width: auto; color: inherit; opacity: .75; }
+.hj-say2 b { font-size: 16px; font-weight: 500; }
+.hj-c { position: relative; display: inline-block; }
+body[data-hj-py] .hj-c { margin-top: calc(var(--lyrics-furigana-font-size, 14px) + var(--lyrics-furigana-spacing, 2px)); }
+body[data-hj-py] .lyrics-karaoke-char:has(> .hj-py) { margin-top: max(0px, calc(var(--lyrics-furigana-font-size, 14px) + var(--lyrics-furigana-spacing, 2px) - .19em)); }
+body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { display: none !important; }
+.hj-py { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%) scaleX(var(--hj-fit, 1)); font-size: var(--lyrics-furigana-font-size, 14px); font-weight: var(--lyrics-furigana-font-weight, 400);
+    line-height: 1.1; letter-spacing: 0; white-space: pre; opacity: var(--lyrics-furigana-opacity, .8); color: inherit; text-shadow: var(--lyrics-furigana-outline-shadow, 0 0 0 transparent); user-select: none; -webkit-user-select: none; }
+.lyrics-karaoke-char > .hj-py { bottom: 86%; color: var(--lyrics-color-inactive); -webkit-text-fill-color: var(--lyrics-color-inactive); transition: color .2s, -webkit-text-fill-color .2s; }
+:is(.lyrics-karaoke-char--done, .lyrics-karaoke-char--active) > .hj-py, .lyrics-karaoke-line.is-complete .hj-py { color: var(--lyrics-color-active); -webkit-text-fill-color: var(--lyrics-color-active); }
 .hj-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: visible; }
 .hj-box { position: absolute; left: 0; top: 0; border-radius: 8px; background: var(--hj-mark, rgba(255,255,255,.3)); pointer-events: none; }
 .hj-box.is-hover { background: rgba(255,255,255,.18); }
@@ -12082,7 +12113,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     function render() {
         const { box, model: m, lang, wait } = pop;
         box.textContent = "";
-        box.classList.toggle("is-word", !!m.parts);
+        box.classList.toggle("is-word", !!m.parts); // 일본어·중국어 단어
         box.classList.toggle("is-kana", !!(m.kana || m.en));
         const zh = langOf.simplified ? "zh-Hans" : "zh-Hant", glyph = lang === "ja" ? "ja" : lang === "zh" ? zh : "ko";
         const head = el("div", "hj-head"), main = el("div", "hj-main"), list = el("div", "hj-list");
@@ -12118,6 +12149,31 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
             }
             main.append(d);
             head.append(main, buttons(m.word, ["ja"]));
+        } else if (m.zhWord) {
+            const top = el("div"), use = pop.say || "cmn";
+            top.append(el("span", "hj-word", m.word, zh));
+            const mean = el("span", "hj-mean", m.ko);
+            if (!m.ko && wait) mean.append(waiting());
+            if (m.ko || wait) top.append(mean);
+            main.append(top);
+            const reads = m.parts.map((q) => (use === "yue" ? q.jyut : q.pin)), d = el("div", "hj-dim");
+            d.append(el("span", "", reads.join(" ")), ` ${reads.map((v) => (use === "yue" ? jyutKo(v) : pinyin(v).ko)).join("")}`);
+            main.append(d);
+            head.append(main, buttons(m.word, use === "yue" ? ["zh-hk", "yue"] : ["zh-cn", "zh-tw", "cmn"]));
+            for (const q of m.parts) {
+                const row = el("div", `hj-part${q.me ? " is-me" : ""}`), rows = el("span", "hj-part-rows");
+                for (const [id, label, v, ko] of [["yue", "광둥어", q.jyut, jyutKo(q.jyut)], ["cmn", "보통화", q.pin, pinyin(q.pin).ko]]) {
+                    const b = el("button", `hj-say2${pop.say === id ? " is-song" : ""}`);
+                    b.type = "button";
+                    b.title = pop.say === id ? "이 노래에서 쓰는 발음" : `이 노래가 ${label}라면 누르세요`;
+                    b.setAttribute("aria-pressed", String(pop.say === id));
+                    b.append(el("span", "hj-label", label), el("b", "", v || "-"), el("span", "", ko));
+                    b.addEventListener("click", () => { setDialect(id); pop.say = id; render(); place(); });
+                    rows.append(b);
+                }
+                row.append(el("span", "hj-tile", q.ch, zh), el("span", "hj-part-hun", q.k.hun || "-"), rows);
+                list.append(row);
+            }
         } else if (m.parts) {
             const top = el("div");
             top.append(el("span", "hj-word", m.word, "ja"));
@@ -12264,7 +12320,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         const shadow = getComputedStyle(root).textShadow;
         const main = el("p"), rest = el("div");
         for (const n of textNodes(root)) draw(main, n, "", shadow);
-        for (const rt of root.querySelectorAll("rt, .lyrics-karaoke-char-reading, [class*='text-run-reading']")) {
+        for (const rt of root.querySelectorAll("rt, .hj-py, .lyrics-karaoke-char-reading, [class*='text-run-reading']")) {
             if (rt.parentElement.closest("rt, .lyrics-karaoke-char-reading")) continue;
             const w = document.createTreeWalker(rt, NodeFilter.SHOW_TEXT);
             for (let n; (n = w.nextNode());) if (n.data.trim()) draw(rest, n, "hj-held-rt", shadow);
@@ -12411,9 +12467,10 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         setModel(info);
     }
     function learnDialect(my, info) {
-        if (my.say || !info?.song) return;
-        setDialect(info.song);
-        my.say = info.song;
+        const song = info?.song || known.get(`zh|${my.hit.text}`)?.s;
+        if (my.say || !song) return;
+        setDialect(song);
+        my.say = song;
         if (my.model) { render(); place(); }
     }
     function close() {
@@ -12475,11 +12532,101 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     }, 300);
     window.addEventListener("resize", () => { [...holds].forEach(drop); if (pop) place(); });
 
+    // ---------- 중국어: 한자마다 위에 발음 붙이기 (ivLyrics 메뉴 → 변환 → 발음) ----------
+    const py = { on: false, dirty: true, uri: "", since: 0, sign: "", seen: new WeakSet() };
+    function chineseSong() {
+        const lc = window.lyricContainer;
+        try {
+            const code = lc?.provideLanguageCode?.(lc.state?.currentLyrics, { publish: false });
+            if (code) return /^zh/i.test(code);
+        } catch (e) { /* 아래로 */ }
+        return lyricsShown() && language("") === "zh";
+    }
+    function songDialect() {
+        if (songs[uri()]) return songs[uri()];
+        for (const t of linesOnScreen(HAN)) { if (YUE.test(t)) return "yue"; const d = known.get(`zh|${t}`)?.s; if (d) return d; }
+        // AI가 알려주기를 잠깐 기다렸다가 그래도 모르면 보통화로 봄
+        return (gemini() || providers().length) && Date.now() - py.since < 7000 ? "" : "cmn";
+    }
+    const pyMark = (ch, say, text, at) => { const v = zhRead(ch, lookup("zh", text, at)); return say === "yue" ? v.jyut : v.pin; };
+    function fit(el2, box) { // 글자보다 넓은 발음은 옆 글자를 침범하지 않게 폭만 줄임
+        const w = el2.offsetWidth, room = box * 0.93;
+        el2.style.setProperty("--hj-fit", w > room ? Math.max(0.55, room / w).toFixed(3) : 1);
+    }
+    function decorate(say) {
+        const fresh = [];
+        for (const line of document.querySelectorAll(LINE)) {
+            if (line.closest(".hj-layer")) continue;
+            const root = mainOf(line);
+            if (!root || root.closest(".hj-layer") || (line !== root && !line.contains(root))) continue;
+            const nodes = textNodes(root), text = nodes.map((n) => n.data).join("");
+            if (!HAN.test(text)) continue;
+            let at = 0;
+            for (const node of nodes) {
+                const data = node.data, cell = node.parentElement.closest(".lyrics-karaoke-char, .hj-c");
+                if (cell) {
+                    const v = HAN.test(data) ? pyMark(data.trim()[0], say, text, at + data.search(HAN)) : "";
+                    let tag = cell.querySelector(":scope > .hj-py");
+                    if (!v) tag?.remove();
+                    else if (!tag) { tag = el("span", "hj-py", v); cell.append(tag); fresh.push(tag); }
+                    else if (tag.textContent !== v) { tag.textContent = v; fresh.push(tag); }
+                } else if (HAN.test(data) && !node.parentElement.closest(".lyrics-karaoke-line")) {
+                    const f = document.createDocumentFragment();
+                    let plain = "";
+                    [...data].reduce((pos, ch) => {
+                        const v = HAN.test(ch) ? pyMark(ch, say, text, at + pos) : "";
+                        if (!v) plain += ch;
+                        else {
+                            if (plain) { f.append(plain); plain = ""; }
+                            const c = el("span", "hj-c", ch), tag = el("span", "hj-py", v);
+                            c.append(tag); f.append(c); fresh.push(tag);
+                        }
+                        return pos + ch.length;
+                    }, 0);
+                    if (plain) f.append(plain);
+                    node.replaceWith(f);
+                }
+                at += data.length;
+            }
+        }
+        for (const tag of fresh) {
+            const range = document.createRange();
+            const node = document.createTreeWalker(tag.parentElement, NodeFilter.SHOW_TEXT).nextNode();
+            if (node && node.parentElement !== tag) { range.selectNodeContents(node); fit(tag, range.getBoundingClientRect().width || tag.parentElement.offsetWidth); }
+        }
+    }
+    function undecorate() {
+        document.querySelectorAll(".hj-py").forEach((n) => { if (!n.closest(".hj-layer")) n.remove(); });
+        document.querySelectorAll(".hj-c").forEach((n) => { const p = n.parentNode; n.replaceWith(...n.childNodes); p.normalize(); });
+        document.body.removeAttribute("data-hj-py");
+    }
+    const pyWatch = new MutationObserver(() => { py.dirty = true; if (py.on && !py.queued) { py.queued = true; requestAnimationFrame(() => { py.queued = false; try { pyTick(); } catch (e) { console.warn(LOG, e); } }); } });
+    function pyTick() {
+        const mode = window.CONFIG?.visual?.["translation-mode:chinese"];
+        const want = enabled && !!mode && mode !== "none" && lyricsShown() && chineseSong();
+        if (!want) { if (py.on) { py.on = false; undecorate(); } py.uri = ""; return; }
+        if (py.uri !== uri()) { py.uri = uri(); py.since = Date.now(); py.dirty = true; py.say = ""; }
+        for (const page of document.querySelectorAll(PAGE)) if (!py.seen.has(page)) { py.seen.add(page); pyWatch.observe(page, { childList: true, subtree: true }); py.dirty = true; }
+        const first = linesOnScreen(HAN)[0];
+        if (first) warm(first, "zh");
+        const say = songDialect();
+        if (!say) return;
+        const sign = `${say}|${savedCount}`;
+        if (!py.dirty && py.sign === sign) return;
+        py.on = true;
+        document.body.setAttribute("data-hj-py", say);
+        decorate(say);
+        pyWatch.takeRecords(); // 방금 붙인 것은 다시 볼 필요 없음
+        py.dirty = false;
+        py.sign = sign;
+    }
+    setInterval(() => { try { pyTick(); } catch (e) { console.warn(LOG, e); } }, 300);
+
     // ---------- 켜고 끄기 ("확장 관리" 창의 스위치) ----------
     function toggle() {
         enabled = !enabled;
         save(ENABLED_KEY, enabled ? 1 : 0);
-        if (!enabled) { close(); hover = null; drawBoxes("hover", null); [...holds].forEach(drop); }
+        if (!enabled) { pyTick(); close(); hover = null; drawBoxes("hover", null); [...holds].forEach(drop); }
     }
     (window.jihoonExtensions ||= {})["ivLyricsHanja.js"] = { isOn: () => enabled, toggle };
     // 확인용
