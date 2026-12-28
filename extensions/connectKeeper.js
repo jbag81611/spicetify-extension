@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.1.0
+// VERSION: 2.1.1
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -332,6 +332,8 @@
     if (eventsOf(devicesAPI) !== eventsOf(platform().ConnectAPI)) gate("녹색바", eventsOf(devicesAPI), "update", judgeDevices);
     gate("볼륨", eventsOf(platform().PlaybackAPI), "volume", (v) => (hold ? undefined : v));
     if (gates.재생) gates.재생.raw = gates.재생.shown = platform().PlayerAPI.getState?.() || null;
+    // 켠 뒤 첫 곡이 끝날 때도 곡 끝인지 알 수 있게 지금 곡을 기억해 둠
+    if (gates.재생?.raw) { try { judgePlayer(gates.재생.raw); } catch (e) { /* 다음 소식 때 채워짐 */ } }
     if (gates.기기) gates.기기.raw = gates.기기.shown = platform().ConnectAPI.state || null;
     if (gates.녹색바) gates.녹색바.raw = gates.녹색바.shown = devicesAPI.getConnectState?.() || null;
     for (const api of [platform().PlayerAPI, platform().ConnectAPI]) {
@@ -347,7 +349,7 @@
     }
     run();
     setTimeout(lookupIds, 4000); // 켤 때마다 최신 ID로
-    record(`2.1.0 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}`);
+    record(`2.1.1 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;
