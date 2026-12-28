@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.7.2
+// VERSION: 1.7.3
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -11875,32 +11875,38 @@ LINES TO EXPLAIN:
 ${lines.map((l, n) => `${n}: ${l.text}${l.meaning ? `   (Korean: ${l.meaning})` : ""}`).join("\n")}
 Line after: ${(j >= 0 && all[j + 1]) || "-"}
 
-For every numbered line output two kinds of rows, first all PARTS, then the POINTS.
+For every numbered line output rows in this order: all PARTS, exactly one TYPE, then the POINTS.
 
 PARTS (2 strings): ["exact words copied from the line","label"]. Divide the WHOLE line, in order.
 Labels: S subject, V verb, O object (IO and DO when there are two), C complement, OC object complement, M adverb or prepositional phrase modifying the verb or sentence, Conj conjunction, - for vocatives and interjections.
 - V includes auxiliaries, not, and the particle of a phrasal verb. Label a question word by its function.
 - Keep modifiers and relative clauses together with their noun. A clause used as an object is one O. For a subordinate clause standing on its own (when, if, because...), label the conjunction Conj, then divide the clause with S' V' O' C' M'.
 
-POINTS (4 strings): ["exact words copied from the line","type in Korean, max 10 characters","meaning in Korean, max 18 characters","nuance or when it is used, in Korean, max 24 characters"]. 0 to 5 per line.
+TYPE (4 strings, exactly one per line): ["the words that show it, copied from the line","sentence type in Korean","meaning in Korean, max 18 characters","why it is that type and the tone it gives, in Korean, max 28 characters"].
+Decide the type first, before looking for anything else. Choose from: 평서문, 명령문 (starts with a base verb, no subject; also Don't..., Please..., Never...), 청유문 (Let's, Shall we), 의문문, 부가의문문, 수사의문문, 감탄문 (What a..., How...), 기원문 (May you..., God bless), 주어 생략 (Gotta go, Been waiting), 명사구 or 부사구 (no verb, not a full sentence), 앞줄에 이어짐.
+A line that starts with a base verb is 명령문 unless the line before clearly leads into it (ending in to, will, can, let me, and + verb...), in which case it is 앞줄에 이어짐.
+For 평서문 and an ordinary 의문문 leave the last two strings "".
+
+POINTS (4 strings): ["exact words copied from the line","type in Korean, max 10 characters","meaning in Korean, max 18 characters","nuance or when it is used, in Korean, max 24 characters"]. 0 to 4 per line, in order of how much a learner needs it to read the line correctly: grammar and structure of the sentence first, then real idioms, then nuance.
 - FIRST, always: a small word used in a way a learner would not expect, above all at the start of a line. Examples: For = because, as = while/because/like, yet, but = only, so, that, till, nor, lest, save = except, should = if, may = wish, what/how in exclamations, there, it as a dummy subject, like = as if. Type: its part of speech here (접속사, 전치사, 부사...). Meaning: what it means here. Last string: the job it does in this line and how it differs from its usual use. Skip it only when the word has its ordinary everyday sense.
-- Idioms, set phrases, phrasal verbs, collocations, cultural references: give the real meaning, not the literal one.
+- Idioms, phrasal verbs, set phrases, cultural references: only if the expression is really fixed (a dictionary lists it, or the meaning cannot be guessed from the words). Give the real meaning. An ordinary adjective + noun or verb + noun, like "better place" or "hold my hand", is NOT an idiom: never call it 관용구, 관용표현 or 숙어, and do not make a point of it.
 - MANDATORY: check every line against this list and give a point for EACH structure that is present, even if the line looks easy. Never leave one out: 간접의문문 (know what it is, wonder if...), 명사절 that/whether/what, 관계대명사·관계부사 (also when omitted), 복합관계사 (whatever, wherever...), 가정법 (if, wish, as if, without, would/could have p.p.), 분사구문, 분사의 후치수식, 도치, 강조구문 (It is ~ that, do 강조), 생략, 동격, 가주어·가목적어, 의미상 주어, 사역·지각동사 + 목적격보어, 완료시제의 느낌, 과거완료, 조동사 + have p.p., 수동태의 특이한 꼴, to부정사의 용법 (결과, 이유, be to), 동명사와 to부정사의 뜻 차이, 비교 구문 (the more ~ the more, no more than...), 부분부정·이중부정, 삽입절, 시제 일치의 예외.
   Type: the Korean grammar name. Meaning: what that part means in this line. Last string: the form to notice, such as word order (예: 의문사 + 주어 + 동사 어순).
 - Also spoken contractions, slang and poetic licence.
 - Telegraphic Korean notes only: end with a noun or a stem, never a full sentence (no ~예요, ~습니다, ~다). Do not repeat the type or the meaning in the last string; leave it "" if there is nothing to add.
-- Apart from the MANDATORY list, never include basics (be-verb, simple tenses, agreement, plurals, articles, simple commands, addressing someone, plain meanings of easy words). No points is fine.
+- Apart from the MANDATORY list, never include basics (be-verb, simple tenses, agreement, plurals, articles, addressing someone, plain meanings of easy words). Do not repeat the TYPE as a point. Never pad: no points is better than a weak or doubtful one.
 
-Output compact JSON only: {"l":[[line number,[PARTS and POINTS rows]],...]}
-Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V"],["the days","C"],["my friend","-"],["Those were the days","관용구","그때가 참 좋았지","지나간 좋은 시절을 그리워할 때"]]]]}
-Example: 0: For we were young -> {"l":[[0,[["For","Conj"],["we","S'"],["were","V'"],["young","C'"],["For","접속사","왜냐하면 ~니까","앞말의 이유를 덧붙임, because보다 시적"]]]]}
-Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where you are","O"],["where you are","간접의문문","네가 어디 있는지","의문사 + 주어 + 동사 어순"]]]]}`;
+Output compact JSON only: {"l":[[line number,[PARTS, TYPE and POINTS rows]],...]}
+Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V"],["the days","C"],["my friend","-"],["Those were","평서문","",""],["Those were the days","관용구","그때가 참 좋았지","지나간 좋은 시절을 그리워할 때"]]]]}
+Example: 0: For we were young -> {"l":[[0,[["For","Conj"],["we","S'"],["were","V'"],["young","C'"],["we were","평서문","",""],["For","접속사","왜냐하면 ~니까","앞말의 이유를 덧붙임, because보다 시적"]]]]}
+Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where you are","O"],["I wonder","평서문","",""],["where you are","간접의문문","네가 어디 있는지","의문사 + 주어 + 동사 어순"]]]]}
+Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"],["Make","명령문","더 나은 곳을 만들어요","주어 You 생략, 함께하자고 호소하는 느낌"]]]]}`;
     }
     // done: 답이 끝까지 왔을 때만 저장
     function readGrammar(text, rows, done) {
         const ok = (Array.isArray(rows) ? rows : []).filter((v) => Array.isArray(v) && v.every((x) => typeof x === "string"));
         const cut = (v, n) => String(v || "").trim().slice(0, n);
-        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(v[2])).slice(0, 5).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
+        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(v[2]) && !/^(평서문|의문문)$/.test(v[1].trim())).slice(0, 5).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
         // 문장에 정말 있는 표현만, 앞에서부터 차례로
         const low = text.toLowerCase().replace(/[’`]/g, "'");
         let pos = 0;
@@ -11919,8 +11925,8 @@ Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where
                 const word = text.slice(at, at + len), hint = role === "Conj" && CONJ_HINT[word.toLowerCase()];
                 if (hint && !points.some((v) => v[0].toLowerCase() === word.toLowerCase())) points.unshift([word, "접속사", ...hint]);
             }
-            const key = `en|${text}`, line = { ...known.get(key), g5: out };
-            delete line.g; delete line.g2; delete line.g3; delete line.g4;
+            const key = `en|${text}`, line = { ...known.get(key), g6: out };
+            delete line.g; delete line.g2; delete line.g3; delete line.g4; delete line.g5;
             known.set(key, line);
             saveAi();
         }
@@ -11930,7 +11936,7 @@ Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where
     const answerRows = (l, n, only) => (l || []).find((x) => Number(x?.[0]) === n && Array.isArray(x[1]))?.[1] || (only && typeof l?.[0]?.[0] === "string" ? l : null);
     const studying = new Map(); // 가사 줄 → { work, part, show }
     function askGrammar(text, meaning, show) {
-        const had = known.get(`en|${text}`)?.g5;
+        const had = known.get(`en|${text}`)?.g6;
         if (had) return Promise.resolve(had);
         const now = studying.get(text);
         // 여러 줄을 묶어 미리 묻는 중인 줄을 눌렀으면 기다리지 않고 그 줄만 바로 물어봄
@@ -11964,13 +11970,13 @@ Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where
     async function studyNext(text) {
         if (!gemini()) return;
         const all = linesOnScreen(LATIN), from = all.indexOf(text);
-        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g5 && !studying.has(t)).slice(0, 5);
+        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g6 && !studying.has(t)).slice(0, 5);
         if (from < 0 || !lines.length) return;
         const work = askGemini(grammarPrompt(lines.map((t) => ({ text: t })), all), 25000, `문법 ${lines.length}줄 미리 찾기`, true).catch(() => null);
         lines.forEach((t, n) => {
             const job = { batch: true };
             studying.set(t, job);
-            job.work = work.then((json) => (known.get(`en|${t}`)?.g5 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
+            job.work = work.then((json) => (known.get(`en|${t}`)?.g6 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
                 .finally(() => { if (studying.get(t) === job) studying.delete(t); });
         });
     }
@@ -12680,7 +12686,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
-            const had = known.get(`en|${hit.text}`)?.g5;
+            const had = known.get(`en|${hit.text}`)?.g6;
             my.wait = !had;
             setModel(had);
             wake();

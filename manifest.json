@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T20:15:11Z",
+  "updated": "2026-12-28T20:17:23Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.7.2",
-      "notes": "간접의문문·가정법·관계사 등 어려운 문법은 빠짐없이 설명",
-      "sha256": "8D5C3E3EA78116F16AC243E4452ECA3B16830FCAEEA76A6AA9F0BA67641FA9FB"
+      "version": "1.7.3",
+      "notes": "명령문·청유문 같은 문장 종류를 먼저 설명, 진짜 관용구만 관용구로 표시",
+      "sha256": "ADD52C4BDC6F7BF13E07948F612A92F2706526C316F1B19C294C72F8ED70EACC"
     },
     {
       "file": "ivLyricsHideCredits.js",
