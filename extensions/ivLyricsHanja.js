@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.3.0
+// VERSION: 1.3.1
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -11593,18 +11593,21 @@
     }
     // 생각하는 시간을 가장 짧게
     const thinking = (model) => (/flash-lite/.test(model) && !/2\.5/.test(model) ? { thinkingLevel: "minimal" } : /2\.5-flash/.test(model) ? { thinkingBudget: 0 } : /2\.5-pro/.test(model) ? { thinkingBudget: 128 } : { thinkingLevel: "low" });
-    function readJson(text) {
-        const s = text.replace(/^```(?:json)?|```$/gm, "").trim();
-        try { return JSON.parse(s); } catch (e) { /* 앞뒤에 다른 말이 붙음 */ }
-        const from = s.search(/[{[]/);
-        for (let i = from, depth = 0, quoted = false; from >= 0 && i < s.length; i++) {
-            const c = s[i];
-            if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue; }
-            if (c === '"') quoted = true;
-            else if (c === "{" || c === "[") depth++;
-            else if ((c === "}" || c === "]") && --depth === 0) return JSON.parse(s.slice(from, i + 1));
+    // 빠른 모델은 내용은 맞는데 괄호 개수를 자주 틀림. 그래서 JSON으로 읽지 않고
+    // "[줄 번호," 와 "문자열이 이어진 묶음"만 차례로 골라 읽음
+    function readRows(text) {
+        const str = '"(?:[^"\\\\]|\\\\.)*"', l = [], rows = [];
+        const body = text.replace(/"song"\s*:\s*"[^"]*"/, "").replace(/"l"\s*:/, "");
+        let line = null;
+        for (const m of body.matchAll(new RegExp(`(\\d+)(?=\\s*,\\s*\\[)|${str}(?:\\s*,\\s*${str})*`, "g"))) {
+            if (m[1]) { line = [Number(m[1]), []]; l.push(line); continue; }
+            let row;
+            try { row = JSON.parse(`[${m[0]}]`); } catch (e) { continue; }
+            if (row.length > 1) (line ? line[1] : rows).push(row);
         }
-        throw new Error(`답을 읽지 못함: ${s.slice(0, 80)}`);
+        const song = /"song"\s*:\s*"(\w+)"/.exec(text)?.[1] || "";
+        if (!rows.length && !l.some((x) => x[1].length)) throw new Error(`답을 읽지 못함: ${text.slice(0, 80)}`);
+        return { song, l: l.length ? l : rows };
     }
     async function askGemini(prompt, timeout, label) {
         const g = gemini();
@@ -11630,7 +11633,7 @@
                         break;
                     }
                     const out = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
-                    const json = readJson(out);
+                    const json = readRows(out);
                     record(`${label} ${((performance.now() - t0) / 1000).toFixed(1)}초 (${model})${last === "쓸 수 있는 모델 없음" ? "" : ` / 앞서 실패: ${last}`}`);
                     return json;
                 } catch (e) {
