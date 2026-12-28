@@ -1,89 +1,89 @@
 {
-  "updated": "2026-12-28T13:54:17Z",
+  "updated": "2026-12-28T14:05:22Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "2.1.5",
+      "version": "2.2.0",
       "notes": "스피커에서 자동재생으로 넘어갈 때 녹색 바와 재생 시간이 안 끊기고 이어져 보이게 함",
-      "sha256": "86E825526C4E40DC5B94D96F7CB14E8DFE07CC89A556E1DB0533C3BC16DA2212"
+      "sha256": "49E0937B3A2F33A8FB605795AB78B90C4282EFC98B736CE1852EAC70ED42FD91"
     },
     {
       "file": "extUpdater.js",
       "name": "확장 업데이트",
-      "version": "1.1.1",
-      "notes": "켜져 있어도 새 버전을 1분 안에 알려줌 (Spotify 창으로 돌아오면 바로 확인)",
-      "sha256": "30B92EBCEE5C06F1D63C1495E31075E02899CF126DBCE431F73B2566CAC00465"
+      "version": "1.2.0",
+      "notes": "새 버전이 올라오면 10초 안에 알림, '내 업데이트' 옆 새로고침 버튼, 확장 관리 창",
+      "sha256": "476132ECD52A31DBE22842C14E3036E8120C77FB70551260BC178CDD884B14BE"
     },
     {
       "file": "ivLyricsAiLyricSync.js",
       "name": "AI 가사 싱크",
-      "version": "1.0.1",
-      "notes": "유튜브 영상 길이를 못 읽던 문제 수정",
-      "sha256": "B2F4B488B333D01D5F1A31C7CB30EDF93C1896F47902CA492DFA820FF868A9A9"
+      "version": "1.1.0",
+      "notes": "AI가 가사 줄마다 노래 시간을 맞춰 줌",
+      "sha256": "4F6423407CA971D19A68B8D09BC611FED8F59241F67B97B2AE9F7E8004B97842"
     },
     {
       "file": "ivLyricsAiVideoSync.js",
       "name": "AI 영상 싱크",
-      "version": "1.1.1",
-      "notes": "유튜브 영상 길이를 못 읽던 문제 수정 (노래와 길이가 같은 영상은 더 정확하게 맞음)",
-      "sha256": "3259AB0F1B0D4D276F91D060CB1C85E362878BA84CC1445523C3CC3E89CE56F2"
+      "version": "1.2.0",
+      "notes": "AI가 유튜브 영상을 노래와 입모양에 맞춰 줌",
+      "sha256": "A932DD80BCDD10D44D11543DD6E514F989057D66B09B177B8FEFCC2EE23C9AEB"
     },
     {
       "file": "ivLyricsDeviceConnect.js",
       "name": "기기 연결",
-      "version": "1.0.1",
-      "notes": "오라스튜디오 연결·이 컴퓨터로 전환이 안 되던 문제 수정",
-      "sha256": "22586281BC6CA1C07EA99783C0D7545DE5042E5B9A962D4C570713F7151F617F"
+      "version": "1.1.0",
+      "notes": "ivLyrics 화면에서 오라스튜디오·이 컴퓨터로 바꾸는 버튼",
+      "sha256": "BFE6FD458DA6173920F63C58F00EA80C0F625EA19D449D414AC3694DB32AAEB9"
     },
     {
       "file": "ivLyricsDeviceDelay.js",
       "name": "기기별 싱크",
-      "version": "1.0.1",
-      "notes": "스피커 연결이 잠깐 깜빡일 때 싱크 값이 흔들리지 않게 함",
-      "sha256": "F30BF6B2FE8B3A30C0770B9055891520DF3706B9700BF67A7660514F9DBCE9A0"
+      "version": "1.1.0",
+      "notes": "스피커마다 소리 늦는 만큼 가사 싱크를 따로 기억",
+      "sha256": "68F57EBE33B9802050ECBCF01D77B97DF8B6AE4252245813F1F5C3C614B9BD13"
     },
     {
       "file": "ivLyricsFullscreenBridge.js",
       "name": "전체화면 연동",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "notes": "Fullscreen ↔ ivLyrics 전체화면 연동, 사이드바·싱크 조절",
-      "sha256": "2E6C29DA18371F9A610FC86223DE87EB04D1D4EB842D05F0B77C7527EA212E77"
+      "sha256": "B862F74435BC7816D5AD02A025A24F240F9A6D2CAEFCACC54B4C4CEE7C65E85C"
     },
     {
       "file": "ivLyricsFurigana.js",
       "name": "후리가나 보정",
-      "version": "1.1.0",
-      "notes": "후리가나 읽기 보정 (二人→ふたり 등 고정 사전)",
-      "sha256": "46BD41F4F77D12783217D07DBC3DBB65DB2FDABB34B9DC5526886B2A0D4E0D59"
+      "version": "1.2.0",
+      "notes": "후리가나 읽기 보정 (二人→ふたり 등)",
+      "sha256": "3C0E0744E210A93765BED66BF677A9824E3F06ADC39FA6DEB231398494E75B40"
     },
     {
       "file": "ivLyricsHideCredits.js",
       "name": "가사 제공자 숨기기",
-      "version": "1.1.1",
-      "notes": "가사 제공자·싱크 제작자 표시 숨기기, 프로필 메뉴 켜기/끄기",
-      "sha256": "F2D2EA007531B30CB014D8A281E36064DD53C846BC7ED9AF890AB980747D8DCB"
+      "version": "1.2.0",
+      "notes": "가사 제공자·싱크 제작자 표시 숨기기",
+      "sha256": "742E44620D19F0BD3563267B8664FC2189CE90F3E7E1D8B4EE6DCFDFE446FB2D"
     },
     {
       "file": "ivLyricsLocalTranslate.js",
       "name": "로컬파일 번역",
-      "version": "1.3.0",
-      "notes": "로컬파일 LRC/TXT 가사 싱크·번역, 유튜브 링크 팝업 숨기기",
-      "sha256": "9E0EA115C166D7EF2AE90B753F64DEE06CEC95273478F277AA6E56D651D30041"
+      "version": "1.4.0",
+      "notes": "로컬파일 LRC/TXT 가사 싱크·번역",
+      "sha256": "E51D3E2026F149156A6B630CB958ACD88769B8C76DB93AA7667093799613F379"
     },
     {
       "file": "ivLyricsMvOnly.js",
       "name": "뮤비 아니면 앨범커버",
-      "version": "1.0.2",
-      "notes": "유튜브 영상 길이를 못 읽던 문제 수정",
-      "sha256": "84DAAB129D2AF9957394563FF19D7DD1381381B48E9321675A25BB114F01A0A1"
+      "version": "1.1.0",
+      "notes": "뮤직비디오가 아니면 10초 뒤 앨범커버로 바꿈",
+      "sha256": "1B989610185BF079EDD6F83947CB199105B452922657324DD4B1F5CE739E9A30"
     },
     {
       "file": "localcast.js",
       "name": "LocalCast",
-      "version": "52.7",
-      "notes": "프로필 메뉴를 'LocalCast 설정' 하나로 합침 (상태·재생목록 고치기·음악 폴더 다시 읽기)",
-      "sha256": "179F68F80A58FDF75655F6E134C2AFBCE9C3D146E6940240BFFB04A2AFF58A16"
+      "version": "52.8",
+      "notes": "로컬파일을 AirPlay로 재생 (이번엔 메뉴 순서만 정리)",
+      "sha256": "B8FF2D006ACD978FF6E0861F1C16FCC609D0169F47297DB5A6B6EDA5AB4E1EB8"
     }
   ],
   "packages": [
@@ -91,8 +91,8 @@
       "id": "localcast",
       "file": "localcast.pkg",
       "name": "LocalCast 보조 프로그램",
-      "version": "52.6",
-      "notes": "C:\\LocalCast 의 AirPlay 전송·보조 프로그램 (localcast.js와 같이 업데이트)",
+      "version": "52.8",
+      "notes": "확장 새 버전을 바로 확인하는 기능 추가 (C:\\LocalCast)",
       "install_dir": "LocalCast",
       "files": [
         {
@@ -152,13 +152,13 @@
         },
         {
           "path": "localcast.js",
-          "sha256": "179F68F80A58FDF75655F6E134C2AFBCE9C3D146E6940240BFFB04A2AFF58A16",
-          "size": 135311
+          "sha256": "B8FF2D006ACD978FF6E0861F1C16FCC609D0169F47297DB5A6B6EDA5AB4E1EB8",
+          "size": 135395
         },
         {
           "path": "localcast_helper.py",
-          "sha256": "EDD2ED55D6ACB0916F6C3D72D9BDCEBA283DECCF33D689A605CFFE74D4F1E8E9",
-          "size": 57592
+          "sha256": "C233527B1AB2126395FE70B899C8EBC95A6B6770328FD6EDFD7D6A2F861DD7DD",
+          "size": 58933
         },
         {
           "path": "requirements.txt",

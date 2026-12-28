@@ -21,6 +21,7 @@ import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote_plus, urlparse, parse_qs
+from urllib.request import Request, urlopen
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -28,7 +29,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-VERSION = "v52.6-airplay"
+VERSION = "v52.8-airplay"
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
 INDEX_PATH = BASE_DIR / "file_index.json"
@@ -1059,6 +1060,8 @@ class ControlHandler(BaseHTTPRequestHandler):
                 except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
                     pass
                 return
+            if u.path == "/repo_head":
+                return self._json({"ok": True, "sha": repo_head()})
             if u.path == "/status":
                 return self._json({"ok": True, "cast": CASTER.status(), "output": "airplay", "version": VERSION,
                                    "speaker": CASTER.cast.name if CASTER.cast else None,
@@ -1138,6 +1141,28 @@ class ControlHandler(BaseHTTPRequestHandler):
             log("오류:", u.path, e)
             log(traceback.format_exc())
             return self._json({"ok": False, "error": str(e)}, 500)
+
+
+# ───────── 확장 저장소의 최신 커밋 (확장 업데이트가 새 버전을 바로 알 수 있게) ─────────
+# GitHub API는 로그인 없이 1시간에 60번까지라 자주 확인할 수 없음. git이 쓰는 주소는 그 제한과 캐시가 없지만
+# Spotify 안에서는 막혀 있어서(CORS) 보조 프로그램이 대신 읽어 줌. 공개 저장소의 커밋 번호만 읽음.
+REPO_REFS_URL = "https://github.com/jbag81611/spicetify-extension/info/refs?service=git-upload-pack"
+_repo_lock = threading.Lock()
+_repo_cache = {"at": 0.0, "sha": None}
+
+
+def repo_head():
+    with _repo_lock:
+        if _repo_cache["sha"] and time.time() - _repo_cache["at"] < 2:
+            return _repo_cache["sha"]
+        req = Request(REPO_REFS_URL, headers={"User-Agent": "git/2.40 (LocalCast helper)"})
+        with urlopen(req, timeout=8) as r:
+            text = r.read(200000).decode("ascii", "replace")
+        m = re.search(r"([0-9a-f]{40}) refs/heads/main", text)
+        if not m:
+            raise RuntimeError("저장소 최신 커밋을 읽지 못함")
+        _repo_cache.update(at=time.time(), sha=m.group(1))
+        return m.group(1)
 
 
 # ───────── 다른 PC의 LocalCast와 서로 알리기 (데스크탑이 AirPlay 중이면 노트북에도 그렇게 표시) ─────────

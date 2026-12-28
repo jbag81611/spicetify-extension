@@ -1,7 +1,7 @@
 // NAME: ivLyrics MV Only
 // AUTHOR: 지훈
 // DESCRIPTION: 영상 배경이 뮤비가 아니면(앨범커버만 나오는 영상, 가사 영상, 엉뚱한 영상 등) 10초 뒤 그 곡만 앨범커버 배경으로 바꿈
-// VERSION: 1.0.2
+// VERSION: 1.1.0
 //
 // 동작
 //  - 영상은 먼저 그대로 틀고, 뮤비가 아니라고 판단되면 위쪽에 10초 카운트다운 동그라미를 띄웁니다.
@@ -348,19 +348,24 @@ Return JSON only: {"kind":"mv"}`;
     setInterval(watch, 800);
 
     // ---------- 프로필 메뉴 ----------
+    let item = null;
+    function toggle() {
+        enabled = !enabled;
+        item?.setState(enabled);
+        if (!enabled) stopCountdown();
+        checked = null;
+        try { localStorage.setItem(ENABLED_KEY, enabled ? "1" : "0"); } catch (e) { /* 무시 */ }
+    }
+    (window.jihoonExtensions ||= {})["ivLyricsMvOnly.js"] = { isOn: () => enabled, toggle };
     let tries = 0;
     (function registerMenu() {
         tries += 1;
         const retry = () => { if (tries < 240) setTimeout(registerMenu, 500); };
         if (!(Spicetify.Menu?.Item && Spicetify.ReactJSX?.jsx && Spicetify.ContextMenuV2?.Item && Spicetify.ReactComponent?.MenuItem)) return retry();
         try {
-            new Spicetify.Menu.Item("뮤비 아니면 앨범커버", enabled, (self) => {
-                enabled = !enabled;
-                self.setState(enabled);
-                if (!enabled) stopCountdown();
-                checked = null;
-                try { localStorage.setItem(ENABLED_KEY, enabled ? "1" : "0"); } catch (e) { /* 무시 */ }
-            }).register();
+            item = new Spicetify.Menu.Item("뮤비 아니면 앨범커버", enabled, toggle);
+            item.register();
+            (window.__jihoonMenu ||= []).push(item);
         } catch (e) { retry(); }
     })();
 

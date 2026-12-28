@@ -18,9 +18,29 @@ function Cmd($t) { Write-Host "PS> $t" -ForegroundColor DarkGray }
 function Ok($t) { Write-Host "  ✔ $t" -ForegroundColor Green }
 function Warn($t) { Write-Host "  ! $t" -ForegroundColor Yellow }
 
-# GitHub API로 받기 (raw 캐시 때문에 방금 올린 파일이 늦게 보이는 것 방지), 실패하면 raw
+# 최신 커밋 번호. git이 쓰는 주소라 캐시도 없고 시간당 횟수 제한에도 안 걸림
+$script:Sha = $null
+function Get-HeadSha {
+    try {
+        $r = Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Owner/$Repo/info/refs?service=git-upload-pack" -UserAgent "jihoon-updater"
+        $text = $r.Content
+        if ($text -is [byte[]]) { $text = [Text.Encoding]::ASCII.GetString($text) }
+        $m = [regex]::Match($text, "([0-9a-f]{40}) refs/heads/$Branch")
+        if ($m.Success) { return $m.Groups[1].Value }
+    } catch {}
+    return $null
+}
+
+# 커밋 번호로 받기 (항상 방금 올린 그 파일), 안 되면 GitHub API, 그래도 안 되면 raw
 function Get-RepoFile([string]$Path, [string]$OutFile) {
     $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if (-not $script:Sha) { $script:Sha = Get-HeadSha }
+    if ($script:Sha) {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/$Owner/$Repo/$($script:Sha)/$Path" -OutFile $OutFile
+            return
+        } catch {}
+    }
     try {
         Invoke-WebRequest -UseBasicParsing -Uri "$Api/$($Path)?ref=$Branch&t=$ts" -Headers @{ Accept = "application/vnd.github.raw+json" } -UserAgent "jihoon-updater" -OutFile $OutFile
     } catch {

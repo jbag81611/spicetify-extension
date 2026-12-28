@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.1.5
+// VERSION: 2.2.0
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -411,20 +411,26 @@
     }
     run();
     try { localStorage.removeItem("connectKeeper:soft"); } catch (e) { /* 무시 */ }
-    record(`2.1.5 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
+    record(`2.2.0 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
+    // "확장 관리" 창에서도 같은 스위치를 씀
+    let item = null;
+    function toggle() {
+        enabled = !enabled;
+        item?.setState(enabled);
+        try { localStorage.setItem(STORE_KEY, enabled ? "1" : "0"); } catch (e) { /* 무시 */ }
+    }
+    (window.jihoonExtensions ||= {})["connectKeeper.js"] = { isOn: () => enabled, toggle };
     let tries = 0;
     (function registerMenu() {
         tries += 1;
         const retry = () => { if (tries < 240) setTimeout(registerMenu, 500); };
         if (!(Spicetify.Menu?.Item && Spicetify.ReactJSX?.jsx && Spicetify.ContextMenuV2?.Item && Spicetify.ReactComponent?.MenuItem)) return retry();
         try {
-            new Spicetify.Menu.Item("스피커 끊김 방지", enabled, (self) => {
-                enabled = !enabled;
-                self.setState(enabled);
-                try { localStorage.setItem(STORE_KEY, enabled ? "1" : "0"); } catch (e) { /* 무시 */ }
-            }).register();
+            item = new Spicetify.Menu.Item("스피커 끊김 방지", enabled, toggle);
+            item.register();
+            (window.__jihoonMenu ||= []).push(item);
         } catch (e) { retry(); }
     })();
 })();

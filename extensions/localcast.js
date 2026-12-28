@@ -11,7 +11,7 @@
     await new Promise((r) => setTimeout(r, 300));
   }
 
-  const VERSION = "v52.7-airplay";
+  const VERSION = "v52.8-airplay";
   const HELPER = "http://127.0.0.1:8765";
   const STORE_KEY = "localcast:enabled";
   const TAG = "[LocalCast]";
@@ -2331,7 +2331,9 @@
 
   try {
     if (Spicetify.Menu && Spicetify.Menu.Item) {
-      new Spicetify.Menu.Item("LocalCast 설정", false, () => { openSettings(); }).register();
+      const menuItem = new Spicetify.Menu.Item("LocalCast 설정", false, () => { openSettings(); });
+      menuItem.register();
+      (window.__jihoonMenu ||= []).push(menuItem);
     }
   } catch (e) { console.warn(TAG, "메뉴 추가 실패", e); }
 

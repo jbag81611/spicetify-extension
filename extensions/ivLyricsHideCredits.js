@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hide Credits
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사 화면 하단의 "가사 제공자 · 싱크 제작자" 표시를 숨김 (프로필 메뉴에서 켜고 끄기)
-// VERSION: 1.1.1
+// VERSION: 1.2.0
 //
 // ivLyrics는 이 표시를 .lyrics-credit-footer 요소 하나로 그립니다
 // (일반 화면, ivLyrics 전체화면, Fullscreen 확장 안 모두 같은 요소).
@@ -51,6 +51,14 @@
     // 프로필 메뉴 토글 (켜져 있으면 체크 표시)
     // Spicetify.Menu는 일찍 생기지만, 메뉴 항목을 그리는 부품(ReactJSX, ContextMenuV2, MenuItem)은
     // 나중에 준비됨. 너무 일찍 만들면 오류로 끝나서 메뉴에 안 나타나므로 준비될 때까지 기다림.
+    let item = null;
+    function toggle() {
+        enabled = !enabled;
+        item?.setState(enabled);
+        saveEnabled(enabled);
+        apply(enabled);
+    }
+    (window.jihoonExtensions ||= {})["ivLyricsHideCredits.js"] = { isOn: () => enabled, toggle };
     let tries = 0;
     function registerMenu() {
         tries += 1;
@@ -63,13 +71,9 @@
             return;
         }
         try {
-            const item = new Spicetify.Menu.Item(MENU_LABEL, enabled, (self) => {
-                enabled = !enabled;
-                self.setState(enabled);
-                saveEnabled(enabled);
-                apply(enabled);
-            });
+            item = new Spicetify.Menu.Item(MENU_LABEL, enabled, toggle);
             item.register();
+            (window.__jihoonMenu ||= []).push(item);
             console.log("[ivLyrics Hide Credits] 프로필 메뉴에 등록됨");
         } catch (e) {
             console.warn("[ivLyrics Hide Credits] 메뉴 등록 재시도:", e);

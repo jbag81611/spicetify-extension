@@ -1,7 +1,7 @@
 // NAME: ivLyrics AI Lyric Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바에 "AI로 조절하기" 버튼을 추가해 현재 곡의 가사 싱크를 자동으로 맞춤
-// VERSION: 1.0.1
+// VERSION: 1.1.0
 //
 // 원리
 //  1. 지금 보이는 가사의 시작 시각을 Spotify 공식 가사, LRCLIB에 올라온 같은 길이의 가사들과 줄 단위로 비교합니다.
@@ -11,6 +11,8 @@
 //  - 버튼을 눌렀을 때만 동작하고, 결과는 ivLyrics의 "곡별 싱크"에만 저장됩니다. (전체 싱크는 안 건드림)
 
 (function ivLyricsAiLyricSync() {
+    // "확장 관리" 창에서 껐으면 실행하지 않음
+    try { if ((JSON.parse(localStorage.getItem("jihoon-ext:off")) || []).includes("ivLyricsAiLyricSync.js")) return; } catch (e) { /* 켜진 것으로 봄 */ }
     if (!window.Spicetify?.Player || !window.Spicetify?.CosmosAsync || !document.body) {
         setTimeout(ivLyricsAiLyricSync, 300);
         return;

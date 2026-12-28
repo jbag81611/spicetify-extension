@@ -1,7 +1,7 @@
 // NAME: ivLyrics Local Translate
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 로컬 파일 보완 - LRC 싱크 파서, 로컬 곡 YouTube 안내 팝업 숨김
-// VERSION: 1.3.0
+// VERSION: 1.4.0
 //
 // ivLyrics 7.0 이상은 로컬 곡 번역·발음·번역 재생성을 자체 지원하므로, 그 보완 기능은 뺐습니다
 // (같이 두면 번역 캐시가 두 군데로 나뉠 수 있음). 남은 기능은 ivLyrics에 아직 없는 두 가지입니다.
@@ -14,6 +14,8 @@
 //
 // ivLyrics 파일은 수정하지 않으므로 ivLyrics를 업데이트해도 그대로 동작합니다.
 (function ivLyricsLocalTranslate() {
+    // "확장 관리" 창에서 껐으면 실행하지 않음
+    try { if ((JSON.parse(localStorage.getItem("jihoon-ext:off")) || []).includes("ivLyricsLocalTranslate.js")) return; } catch (e) { /* 켜진 것으로 봄 */ }
     const PATCH_FLAG = "__ivlLocalTranslatePatched";
     const LOG_PREFIX = "[ivLyrics Local Translate]";
 

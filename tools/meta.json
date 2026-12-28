@@ -5,11 +5,11 @@
   },
   "extUpdater.js": {
     "name": "확장 업데이트",
-    "notes": "켜져 있어도 새 버전을 1분 안에 알려줌 (Spotify 창으로 돌아오면 바로 확인)"
+    "notes": "새 버전이 올라오면 10초 안에 알림, '내 업데이트' 옆 새로고침 버튼, 확장 관리 창"
   },
   "ivLyricsDeviceConnect.js": {
     "name": "기기 연결",
-    "notes": "오라스튜디오 연결·이 컴퓨터로 전환이 안 되던 문제 수정"
+    "notes": "ivLyrics 화면에서 오라스튜디오·이 컴퓨터로 바꾸는 버튼"
   },
   "ivLyricsFullscreenBridge.js": {
     "name": "전체화면 연동",
@@ -17,41 +17,41 @@
   },
   "ivLyricsFurigana.js": {
     "name": "후리가나 보정",
-    "notes": "후리가나 읽기 보정 (二人→ふたり 등 고정 사전)"
+    "notes": "후리가나 읽기 보정 (二人→ふたり 등)"
   },
   "ivLyricsHideCredits.js": {
     "name": "가사 제공자 숨기기",
-    "notes": "가사 제공자·싱크 제작자 표시 숨기기, 프로필 메뉴 켜기/끄기"
+    "notes": "가사 제공자·싱크 제작자 표시 숨기기"
   },
   "ivLyricsLocalTranslate.js": {
     "name": "로컬파일 번역",
-    "notes": "로컬파일 LRC/TXT 가사 싱크·번역, 유튜브 링크 팝업 숨기기"
+    "notes": "로컬파일 LRC/TXT 가사 싱크·번역"
   },
   "localcast.js": {
     "name": "LocalCast",
-    "notes": "프로필 메뉴를 'LocalCast 설정' 하나로 합침 (상태·재생목록 고치기·음악 폴더 다시 읽기)"
+    "notes": "로컬파일을 AirPlay로 재생 (이번엔 메뉴 순서만 정리)"
   },
   "packages": {
     "localcast": {
       "name": "LocalCast 보조 프로그램",
-      "notes": "C:\\LocalCast 의 AirPlay 전송·보조 프로그램 (localcast.js와 같이 업데이트)",
+      "notes": "확장 새 버전을 바로 확인하는 기능 추가 (C:\\LocalCast)",
       "install_dir": "LocalCast"
     }
   },
   "ivLyricsAiLyricSync.js": {
     "name": "AI 가사 싱크",
-    "notes": "유튜브 영상 길이를 못 읽던 문제 수정"
+    "notes": "AI가 가사 줄마다 노래 시간을 맞춰 줌"
   },
   "ivLyricsAiVideoSync.js": {
     "name": "AI 영상 싱크",
-    "notes": "유튜브 영상 길이를 못 읽던 문제 수정 (노래와 길이가 같은 영상은 더 정확하게 맞음)"
+    "notes": "AI가 유튜브 영상을 노래와 입모양에 맞춰 줌"
   },
   "ivLyricsMvOnly.js": {
     "name": "뮤비 아니면 앨범커버",
-    "notes": "유튜브 영상 길이를 못 읽던 문제 수정"
+    "notes": "뮤직비디오가 아니면 10초 뒤 앨범커버로 바꿈"
   },
   "ivLyricsDeviceDelay.js": {
     "name": "기기별 싱크",
-    "notes": "스피커 연결이 잠깐 깜빡일 때 싱크 값이 흔들리지 않게 함"
+    "notes": "스피커마다 소리 늦는 만큼 가사 싱크를 따로 기억"
   }
 }

@@ -1,7 +1,7 @@
 // NAME: ivLyrics Device Delay
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커마다 다른 소리 지연을 기기별로 기억해서, 재생 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈
-// VERSION: 1.0.1
+// VERSION: 1.1.0
 //
 // 원리
 //  - ivLyrics의 "전체 싱크"(모든 곡에 더해지는 값)를 기기마다 따로 저장해 두고, 기기가 바뀔 때 그 기기 값으로 바꿔 끼웁니다.
@@ -10,6 +10,8 @@
 //  - ivLyrics 설정에서 전체 싱크를 직접 바꿔도 지금 기기의 값으로 기억합니다.
 
 (function ivLyricsDeviceDelay() {
+    // "확장 관리" 창에서 껐으면 실행하지 않음
+    try { if ((JSON.parse(localStorage.getItem("jihoon-ext:off")) || []).includes("ivLyricsDeviceDelay.js")) return; } catch (e) { /* 켜진 것으로 봄 */ }
     if (!window.Spicetify?.Player || !window.Spicetify?.Platform?.ConnectAPI || !document.body) {
         setTimeout(ivLyricsDeviceDelay, 300);
         return;

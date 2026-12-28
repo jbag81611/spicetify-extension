@@ -1,7 +1,7 @@
 // NAME: ivLyrics Device Connect
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 전체화면 재생 버튼 줄의 "재생목록에 추가" 버튼을 "기기에 연결하기" 버튼으로 바꾸고, ivLyrics 패널 모양의 기기 목록을 띄움
-// VERSION: 1.0.1
+// VERSION: 1.1.0
 //
 // - ivLyrics 전체화면의 재생 버튼 줄 맨 오른쪽 버튼(재생목록에 추가)을 숨기고 그 자리에 기기 연결 버튼을 둡니다.
 // - 누르면 ivLyrics "현재 곡" 패널과 같은 모양으로 Spotify Connect 기기 목록이 뜹니다.
@@ -13,6 +13,8 @@
 // 문제가 있으면 개발자 도구 Console에서 ivlDeviceConnectDebug() 결과를 보내주세요.
 
 (function ivLyricsDeviceConnect() {
+    // "확장 관리" 창에서 껐으면 실행하지 않음
+    try { if ((JSON.parse(localStorage.getItem("jihoon-ext:off")) || []).includes("ivLyricsDeviceConnect.js")) return; } catch (e) { /* 켜진 것으로 봄 */ }
     if (!window.Spicetify?.React || !Spicetify.ReactDOM || !document.body) {
         setTimeout(ivLyricsDeviceConnect, 300);
         return;

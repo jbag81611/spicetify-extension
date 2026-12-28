@@ -1,7 +1,7 @@
 // NAME: ivLyrics Fullscreen Bridge
 // AUTHOR: 지훈
 // DESCRIPTION: Fullscreen(daksh2k) / Full App Display 전체화면에 lyrics-plus 대신 ivLyrics 가사를 표시하고, ivLyrics 전체화면과 오가는 전환과 ivLyrics 스타일 대기열 사이드바를 제공
-// VERSION: 1.7.0
+// VERSION: 1.8.0
 //
 // 기능
 //  1. 전체화면 확장의 가사 칸에 ivLyrics 가사 표시 (lyrics-plus 대신)
@@ -20,6 +20,8 @@
 // ivLyrics, 전체화면 확장 파일은 수정하지 않습니다.
 
 (function ivLyricsFullscreenBridge() {
+    // "확장 관리" 창에서 껐으면 실행하지 않음
+    try { if ((JSON.parse(localStorage.getItem("jihoon-ext:off")) || []).includes("ivLyricsFullscreenBridge.js")) return; } catch (e) { /* 켜진 것으로 봄 */ }
     if (!window.Spicetify?.Platform?.History || !Spicetify.React || !Spicetify.ReactDOM || !document.body) {
         setTimeout(ivLyricsFullscreenBridge, 300);
         return;
