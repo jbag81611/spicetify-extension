@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.7.0
+// VERSION: 1.7.1
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -11858,6 +11858,13 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
 
     // ----- 영어 문장의 문법 설명. 결과: { s: [[자리, 길이, 문장 성분], ...], p: [[문장 속 표현, 이름, 뜻, 쓰임], ...] }
     const ROLES = { S: "#8ec5ff", V: "#ff9f9f", O: "#ffd27a", IO: "#ffd27a", DO: "#ffd27a", C: "#b5e48c", OC: "#b5e48c", M: "#cdb7ff", CONJ: "", "-": "" };
+    const CONJ_HINT = {
+        for: ["왜냐하면 ~니까", "앞말의 이유를 덧붙임, because보다 시적"],
+        nor: ["~도 또한 아니다", "앞의 부정에 이어 하나 더 부정"],
+        yet: ["그런데도", "앞말과 반대되는 내용을 이음, but보다 강함"],
+        lest: ["~하지 않도록", "걱정되는 일을 막으려는 목적, 문어체"],
+        till: ["~할 때까지", "until의 짧은 꼴"],
+    };
     const isEnglish = (t) => { const n = (re) => (t.match(re) || []).length; return enWords(t).length >= 2 && n(/[A-Za-zÀ-ɏ]/g) > n(/[\u3040-\u30ff\u3400-\u9fff가-힣]/g) * 2; };
     function grammarPrompt(lines, all) {
         const i = all.indexOf(lines[0].text), j = all.indexOf(lines[lines.length - 1].text);
@@ -11875,20 +11882,22 @@ Labels: S subject, V verb, O object (IO and DO when there are two), C complement
 - V includes auxiliaries, not, and the particle of a phrasal verb. Label a question word by its function.
 - Keep modifiers and relative clauses together with their noun. A clause used as an object is one O. For a subordinate clause standing on its own (when, if, because...), label the conjunction Conj, then divide the clause with S' V' O' C' M'.
 
-POINTS (4 strings): ["exact words copied from the line","type in Korean, max 8 characters","meaning in Korean, max 18 characters","nuance or when it is used, in Korean, max 24 characters"]. 0 to 3 per line, most useful first.
+POINTS (4 strings): ["exact words copied from the line","type in Korean, max 8 characters","meaning in Korean, max 18 characters","nuance or when it is used, in Korean, max 24 characters"]. 0 to 4 per line.
+- FIRST, always: a small word used in a way a learner would not expect, above all at the start of a line. Examples: For = because, as = while/because/like, yet, but = only, so, that, till, nor, lest, save = except, should = if, may = wish, what/how in exclamations, there, it as a dummy subject, like = as if. Type: its part of speech here (접속사, 전치사, 부사...). Meaning: what it means here. Last string: the job it does in this line and how it differs from its usual use. Skip it only when the word has its ordinary everyday sense.
 - Idioms, set phrases, phrasal verbs, collocations, cultural references: give the real meaning, not the literal one.
 - Advanced grammar: subjunctive, perfect nuance, participle clauses, inversion, cleft, ellipsis, omitted relatives, spoken contractions, slang, poetic licence.
 - Telegraphic Korean notes only: end with a noun or a stem, never a full sentence (no ~예요, ~습니다, ~다). Do not repeat the type or the meaning in the last string; leave it "" if there is nothing to add.
 - NEVER include basics (be-verb, simple tenses, agreement, plurals, articles, simple commands, addressing someone, plain meanings of easy words). No points is fine.
 
 Output compact JSON only: {"l":[[line number,[PARTS and POINTS rows]],...]}
-Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V"],["the days","C"],["my friend","-"],["Those were the days","관용구","그때가 참 좋았지","지나간 좋은 시절을 그리워할 때"]]]]}`;
+Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V"],["the days","C"],["my friend","-"],["Those were the days","관용구","그때가 참 좋았지","지나간 좋은 시절을 그리워할 때"]]]]}
+Example: 0: For we were young -> {"l":[[0,[["For","Conj"],["we","S'"],["were","V'"],["young","C'"],["For","접속사","왜냐하면 ~니까","앞말의 이유를 덧붙임, because보다 시적"]]]]}`;
     }
     // done: 답이 끝까지 왔을 때만 저장
     function readGrammar(text, rows, done) {
         const ok = (Array.isArray(rows) ? rows : []).filter((v) => Array.isArray(v) && v.every((x) => typeof x === "string"));
         const cut = (v, n) => String(v || "").trim().slice(0, n);
-        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(v[2])).slice(0, 3).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
+        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(v[2])).slice(0, 4).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
         // 문장에 정말 있는 표현만, 앞에서부터 차례로
         const low = text.toLowerCase().replace(/[’`]/g, "'");
         let pos = 0;
@@ -11902,8 +11911,13 @@ Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V
         if (!parts.length && !points.length) return null;
         const out = { s: parts, p: points };
         if (done) {
-            const key = `en|${text}`, line = { ...known.get(key), g3: out };
-            delete line.g; delete line.g2;
+            // 접속사로 쓰인 For 같은 말은 AI가 빠뜨려도 설명을 넣음
+            for (const [at, len, role] of parts) {
+                const word = text.slice(at, at + len), hint = role === "Conj" && CONJ_HINT[word.toLowerCase()];
+                if (hint && !points.some((v) => v[0].toLowerCase() === word.toLowerCase())) points.unshift([word, "접속사", ...hint]);
+            }
+            const key = `en|${text}`, line = { ...known.get(key), g4: out };
+            delete line.g; delete line.g2; delete line.g3;
             known.set(key, line);
             saveAi();
         }
@@ -11913,7 +11927,7 @@ Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V
     const answerRows = (l, n, only) => (l || []).find((x) => Number(x?.[0]) === n && Array.isArray(x[1]))?.[1] || (only && typeof l?.[0]?.[0] === "string" ? l : null);
     const studying = new Map(); // 가사 줄 → { work, part, show }
     function askGrammar(text, meaning, show) {
-        const had = known.get(`en|${text}`)?.g3;
+        const had = known.get(`en|${text}`)?.g4;
         if (had) return Promise.resolve(had);
         const now = studying.get(text);
         // 여러 줄을 묶어 미리 묻는 중인 줄을 눌렀으면 기다리지 않고 그 줄만 바로 물어봄
@@ -11947,13 +11961,13 @@ Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V
     async function studyNext(text) {
         if (!gemini()) return;
         const all = linesOnScreen(LATIN), from = all.indexOf(text);
-        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g3 && !studying.has(t)).slice(0, 5);
+        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g4 && !studying.has(t)).slice(0, 5);
         if (from < 0 || !lines.length) return;
         const work = askGemini(grammarPrompt(lines.map((t) => ({ text: t })), all), 25000, `문법 ${lines.length}줄 미리 찾기`, true).catch(() => null);
         lines.forEach((t, n) => {
             const job = { batch: true };
             studying.set(t, job);
-            job.work = work.then((json) => (known.get(`en|${t}`)?.g3 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
+            job.work = work.then((json) => (known.get(`en|${t}`)?.g4 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
                 .finally(() => { if (studying.get(t) === job) studying.delete(t); });
         });
     }
@@ -12663,7 +12677,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
-            const had = known.get(`en|${hit.text}`)?.g3;
+            const had = known.get(`en|${hit.text}`)?.g4;
             my.wait = !had;
             setModel(had);
             wake();
