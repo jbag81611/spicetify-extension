@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.0.2
+// VERSION: 2.0.3
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -85,6 +85,42 @@
 
     // ---------- 스피커에 이동 명령 보내기 ----------
     const token = () => platform().AuthorizationAPI?.getState?.()?.token?.accessToken || platform().Session?.accessToken || "";
+    const SP = "https://spclient.wg.spotify.com";
+    // PC 앱이 쓰는 스피커 ID는 서버의 ID와 달라서, 서버의 기기 목록에서 이름으로 진짜 ID를 찾아 둠
+    const IDS_KEY = "connectKeeper:ids";
+    let realIds = {};
+    try { realIds = JSON.parse(localStorage.getItem(IDS_KEY)) || {}; } catch (e) { /* 무시 */ }
+    let looking = null;
+    function lookupIds() {
+        looking ||= (async () => {
+            const key = token();
+            if (!key) throw new Error("토큰 없음");
+            let socket;
+            try {
+                const connection = await new Promise((resolve, reject) => {
+                    socket = new WebSocket(`wss://dealer.spotify.com/?access_token=${encodeURIComponent(key)}`);
+                    setTimeout(() => reject(new Error("dealer 응답 없음")), 8000);
+                    socket.onerror = () => reject(new Error("dealer 연결 실패"));
+                    socket.onmessage = (e) => { try { const id = JSON.parse(e.data)?.headers?.["Spotify-Connection-Id"]; if (id) resolve(id); } catch (err) { /* 다음 메시지 */ } };
+                });
+                // 목록을 받기 위한 숨은 임시 기기. 연결을 닫으면 사라짐
+                const me = [...crypto.getRandomValues(new Uint8Array(18))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 35);
+                const res = await fetch(`${SP}/connect-state/v1/devices/hobs_${me}`, {
+                    method: "PUT", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Spotify-Connection-Id": connection },
+                    body: JSON.stringify({ member_type: "CONNECT_STATE", device: { device_info: { capabilities: { can_be_player: false, hidden: true, needs_full_player_state: false } } } }),
+                });
+                if (!res.ok) throw new Error(`기기 목록 ${res.status}`);
+                const found = {};
+                for (const [id, d] of Object.entries((await res.json())?.devices || {})) if (d?.name) found[d.name] = id;
+                realIds = { ...realIds, ...found };
+                localStorage.setItem(IDS_KEY, JSON.stringify(realIds));
+                record(`서버 기기 목록: ${Object.entries(found).map(([n, id]) => `${n}=${id.slice(0, 8)}`).join(", ") || "비어 있음"}`);
+            } finally {
+                socket?.close();
+            }
+        })().catch((e) => record(`서버 기기 목록을 못 받음: ${e?.message || e}`)).finally(() => { looking = null; });
+        return looking;
+    }
     const statusOf = (r) => Number(r?.code ?? r?.status) || 200;
     // PC가 이미 연결을 놓았으면 PC용 명령은 PC에서만 움직이므로, 스피커를 지정해서 직접 보냄
     const ROUTES = {
@@ -94,18 +130,19 @@
             return true;
         },
         async 직접(target, ms) {
-            const body = { command: { endpoint: "seek_to", value: ms, logging_params: { command_id: [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("") } } };
-            const tried = [];
-            for (const host of ["spclient.wg.spotify.com", "gae2-spclient.spotify.com", "guc3-spclient.spotify.com"]) {
-                const url = `https://${host}/connect-state/v1/player/command/from/${target.id}/to/${target.id}`;
-                if (!token()) { tried.push("토큰 없음"); break; }
-                try {
-                    const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-                    if (res.ok) return true;
-                    tried.push(`${host.split(".")[0]} ${res.status} ${(await res.text()).slice(0, 80)}`);
-                } catch (e) { tried.push(`${host.split(".")[0]} ${e?.message || e}`); }
-            }
-            throw new Error(tried.join("; "));
+            let id = realIds[target.name];
+            if (!id) id = await lookupIds().then(() => realIds[target.name]);
+            if (!id) throw new Error("스피커의 서버 ID를 모름");
+            if (!token()) throw new Error("토큰 없음");
+            const command_id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+            const res = await fetch(`${SP}/connect-state/v1/player/command/from/${id}/to/${id}`, {
+                method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ command: { endpoint: "seek_to", value: ms, logging_params: { command_id } } }),
+            });
+            if (res.ok) return true;
+            const text = await res.text().catch(() => "");
+            if (res.status === 404) { delete realIds[target.name]; lookupIds(); }
+            throw new Error(`${res.status} ${text.slice(0, 100)}`);
         },
         async 웹(target, ms) {
             const res = await Spicetify.CosmosAsync.put(`https://api.spotify.com/v1/me/player/seek?position_ms=${ms}&device_id=${target.id}`);
@@ -140,7 +177,7 @@
         record(`시각 오류 감지: ${song.name} (${song.provider || "?"}) 표시 ${Math.round(song.pos / 1000)}초 / 화면 ${devices().speaker ? "아직 붙어 있음" : "연결 놓음"} → ${target.name}에 위치 다시 알림`);
         const notes = [];
         try {
-            for (const name of ["화면", "직접", "직접", "웹", "화면", "직접"]) {
+            for (const name of ["화면", "직접", "직접", "화면", "직접", "웹"]) {
                 const now = playback();
                 if (healthy() || !now) break;
                 if (now.uri !== song.uri && !now.bad && !now.paused) break; // 다른 곡으로 정상적으로 넘어감
@@ -170,6 +207,7 @@
     let enabled = localStorage.getItem(STORE_KEY) !== "0";
     const bornAt = Date.now();
     let wasSpeaker = false;
+    let lookedAt = 0;
     let lostAt = 0;        // 화면이 스피커를 놓은 시각
     let traced = "";
     // 곡이 바뀐 뒤 몇 초 동안의 값을 한 줄로 남김 (원인 확인용)
@@ -192,6 +230,7 @@
         // 로컬파일·LocalCast(AirPlay)는 이 버그와 무관
         if (song.uri.startsWith("spotify:local:") || window.LocalCastAPI?.getState?.()?.casting) return;
         if (wasSpeaker && !dev.speaker) lostAt = now;
+        if (dev.speaker && !realIds[dev.speaker.name] && now - lookedAt > 60000) { lookedAt = now; lookupIds(); }
         wasSpeaker = !!dev.speaker;
         const recent = !!seen && now - seen.at < 10000;
         if (dev.speaker || song.bad || recent) remember(dev.speaker, song);
@@ -221,7 +260,8 @@
         setInterval(run, 150);
     }
     run();
-    record(`2.0.2 시작 / 이 컴퓨터 ID ${/^[0-9a-f]{40}$/i.test(devices().local?.id || "") ? "정상" : `특이(${String(devices().local?.id).slice(0, 12)})`}`);
+    setTimeout(lookupIds, 4000); // 켤 때마다 최신 ID로
+    record(`2.0.3 시작 / 이 컴퓨터 ID ${/^[0-9a-f]{40}$/i.test(devices().local?.id || "") ? "정상" : `특이(${String(devices().local?.id).slice(0, 12)})`}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;
