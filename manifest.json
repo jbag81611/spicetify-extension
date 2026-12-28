@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T07:31:22Z",
+  "updated": "2026-12-28T07:32:51Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -67,9 +67,9 @@
     {
       "file": "ivLyricsMvOnly.js",
       "name": "뮤비 아니면 앨범커버",
-      "version": "1.0.0",
-      "notes": "뮤비가 아닌 영상은 10초 뒤 그 곡만 앨범커버 배경으로 전환",
-      "sha256": "123CD9959064955236B457C5812DEC2CE0CC845684F01E9BD1613985D39EF674"
+      "version": "1.0.1",
+      "notes": "앨범커버로 바뀌기 전 10초 동안 영상이 멈추지 않고 재생되게 수정 (실제 재생된 시간만 셈)",
+      "sha256": "BAD638216EA50B80C763EFF3E624AE87D3C9C31396E06F3FBAC205EE2CEA3F7D"
     },
     {
       "file": "localcast.js",
