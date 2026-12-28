@@ -1,19 +1,19 @@
 {
-  "updated": "2026-12-28T14:05:22Z",
+  "updated": "2026-12-28T14:20:46Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "notes": "스피커에서 자동재생으로 넘어갈 때 녹색 바와 재생 시간이 안 끊기고 이어져 보이게 함",
-      "sha256": "49E0937B3A2F33A8FB605795AB78B90C4282EFC98B736CE1852EAC70ED42FD91"
+      "sha256": "C9E0A4413BE76999098C447A20D9B6D5DBDBBD2821C2AF5FDB8C81A448D24F4D"
     },
     {
       "file": "extUpdater.js",
       "name": "확장 업데이트",
-      "version": "1.2.0",
-      "notes": "새 버전이 올라오면 10초 안에 알림, '내 업데이트' 옆 새로고침 버튼, 확장 관리 창",
-      "sha256": "476132ECD52A31DBE22842C14E3036E8120C77FB70551260BC178CDD884B14BE"
+      "version": "1.2.1",
+      "notes": "프로필 메뉴 정리 (켜고 끄기는 확장 관리에서), 새로고침 버튼 위치 조정",
+      "sha256": "1BA81B70B789C1222A1BA29AFA7E8A30D8692E212DE8BB28766FACA5C2D7374E"
     },
     {
       "file": "ivLyricsAiLyricSync.js",
@@ -53,16 +53,16 @@
     {
       "file": "ivLyricsFurigana.js",
       "name": "후리가나 보정",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "notes": "후리가나 읽기 보정 (二人→ふたり 등)",
-      "sha256": "3C0E0744E210A93765BED66BF677A9824E3F06ADC39FA6DEB231398494E75B40"
+      "sha256": "8DBA43DFEA3F1F05041DEEA67BB8D24C8260B427125635669B513E9CA3C0F3AA"
     },
     {
       "file": "ivLyricsHideCredits.js",
       "name": "가사 제공자 숨기기",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "notes": "가사 제공자·싱크 제작자 표시 숨기기",
-      "sha256": "742E44620D19F0BD3563267B8664FC2189CE90F3E7E1D8B4EE6DCFDFE446FB2D"
+      "sha256": "00F072896395F09672F147DA52EC4BE87BCE191AF4351F3A6B71DCF5DF7C3D9C"
     },
     {
       "file": "ivLyricsLocalTranslate.js",
@@ -74,9 +74,9 @@
     {
       "file": "ivLyricsMvOnly.js",
       "name": "뮤비 아니면 앨범커버",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "notes": "뮤직비디오가 아니면 10초 뒤 앨범커버로 바꿈",
-      "sha256": "1B989610185BF079EDD6F83947CB199105B452922657324DD4B1F5CE739E9A30"
+      "sha256": "65BDDD769CCB5909617E38FC69197F063913E1DD60E2A6BDF4166E3FBB1CB731"
     },
     {
       "file": "localcast.js",

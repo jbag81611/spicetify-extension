@@ -1,7 +1,7 @@
 // NAME: ivLyrics Furigana AI
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 후리가나를 문맥을 이해하는 AI 읽기로 덮어써서 음독/훈독이 뒤바뀌는 문제를 줄임
-// VERSION: 1.2.0
+// VERSION: 1.2.1
 //
 // 원리
 //  - ivLyrics는 kuromoji(IPADIC 사전)로 단어를 나누고 사전에 적힌 읽기 하나를 그대로 붙입니다.
@@ -344,29 +344,13 @@ ${numbered}`;
     patchConverter();
     setInterval(patchConverter, 1000);
 
-    // ---------- 프로필 메뉴 토글 ----------
-    let item = null;
+    // ---------- 켜고 끄기 ("확장 관리" 창의 스위치) ----------
     function toggle() {
         enabled = !enabled;
-        item?.setState(enabled);
         store.set(ENABLED_KEY, String(enabled));
         refreshLyrics();
     }
     (window.jihoonExtensions ||= {})["ivLyricsFurigana.js"] = { isOn: () => enabled, toggle };
-    let tries = 0;
-    function registerMenu() {
-        tries += 1;
-        const ready = Spicetify.Menu?.Item && Spicetify.ReactJSX?.jsx && Spicetify.ContextMenuV2?.Item && Spicetify.ReactComponent?.MenuItem;
-        if (!ready) { if (tries < 240) setTimeout(registerMenu, 500); return; }
-        try {
-            item = new Spicetify.Menu.Item("후리가나 AI 보정", enabled, toggle);
-            item.register();
-            (window.__jihoonMenu ||= []).push(item);
-        } catch (e) {
-            if (tries < 240) setTimeout(registerMenu, 500);
-        }
-    }
-    registerMenu();
 
     // 개발자 도구에서 확인/초기화용
     window.ivlFuriganaAI = {

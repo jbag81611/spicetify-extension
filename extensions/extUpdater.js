@@ -1,7 +1,7 @@
 // NAME: 확장 업데이트
 // AUTHOR: 지훈
 // DESCRIPTION: GitHub 저장소에 확장 새 버전이 올라오면 알려주고, 버튼 한 번으로 PowerShell 업데이트를 실행합니다.
-// VERSION: 1.2.0
+// VERSION: 1.2.1
 //
 // - Spotify를 켤 때, 그 뒤 10초마다, Spotify 창으로 돌아올 때 새 버전을 확인합니다.
 //   LocalCast 보조 프로그램이 저장소의 최신 커밋 번호를 대신 읽어 줌 (횟수 제한·캐시 없음) → 바뀌었을 때만 manifest.json을 받음.
@@ -262,14 +262,15 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
 .ext-upd-body { padding: 14px 18px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .ext-upd-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; }
 .ext-upd-foot .ext-upd-btn { padding: 9px 16px; font-size: 13px; }
-.ext-upd-refresh { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; vertical-align: middle; }
-.ext-upd-refresh-btn { border: 0; background: transparent; color: #b3b3b3; width: 28px; height: 28px; border-radius: 50%; padding: 0;
+.ext-upd-refresh { display: inline-flex; align-items: center; gap: 6px; margin-left: 3px; vertical-align: middle; position: relative; top: -2px; }
+.ext-upd-refresh-btn { border: 0; background: transparent; color: #b3b3b3; width: 22px; height: 22px; border-radius: 50%; padding: 0;
     display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .ext-upd-refresh-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
 .ext-upd-refresh-btn:focus-visible, .ext-upd-switch:focus-visible, .ext-upd-btn:focus-visible, .ext-upd-x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .ext-upd-refresh-btn.is-busy svg { animation: ext-upd-spin .8s linear infinite; }
 .ext-upd-refresh-note { font-size: 12px; font-weight: 400; color: #b3b3b3; white-space: nowrap; }
-.ext-upd-head .ext-upd-refresh { margin-left: 0; flex-direction: row-reverse; }
+.ext-upd-head .ext-upd-refresh-btn { width: 30px; height: 30px; }
+.ext-upd-head .ext-upd-refresh { margin-left: 0; top: 0; gap: 8px; flex-direction: row-reverse; }
 .ext-upd-dialog.is-manager { width: min(520px, calc(100vw - 32px)); }
 .ext-upd-dialog.is-manager .ext-upd-notes { white-space: normal; word-break: keep-all; line-height: 1.4; }
 .ext-upd-dialog.is-manager .ext-upd-row { padding: 12px 14px; gap: 14px; }
