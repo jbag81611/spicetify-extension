@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T19:59:40Z",
+  "updated": "2026-12-28T20:05:58Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -46,9 +46,9 @@
     {
       "file": "ivLyricsFullscreenBridge.js",
       "name": "전체화면 연동",
-      "version": "1.8.0",
-      "notes": "Fullscreen ↔ ivLyrics 전체화면 연동, 사이드바·싱크 조절",
-      "sha256": "B862F74435BC7816D5AD02A025A24F240F9A6D2CAEFCACC54B4C4CEE7C65E85C"
+      "version": "1.8.1",
+      "notes": "ivLyrics 화면에서 홈 버튼이 안 눌리던 문제 수정",
+      "sha256": "D5A6D258C21EC61EB1A800CAB167BB8C549E6EE747D043EEBC09D900CECF7F5B"
     },
     {
       "file": "ivLyricsFurigana.js",

@@ -13,7 +13,7 @@
   },
   "ivLyricsFullscreenBridge.js": {
     "name": "전체화면 연동",
-    "notes": "Fullscreen ↔ ivLyrics 전체화면 연동, 사이드바·싱크 조절"
+    "notes": "ivLyrics 화면에서 홈 버튼이 안 눌리던 문제 수정"
   },
   "ivLyricsFurigana.js": {
     "name": "후리가나 보정",

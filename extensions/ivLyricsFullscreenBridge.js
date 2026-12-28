@@ -1,7 +1,7 @@
 // NAME: ivLyrics Fullscreen Bridge
 // AUTHOR: 지훈
 // DESCRIPTION: Fullscreen(daksh2k) / Full App Display 전체화면에 lyrics-plus 대신 ivLyrics 가사를 표시하고, ivLyrics 전체화면과 오가는 전환과 ivLyrics 스타일 대기열 사이드바를 제공
-// VERSION: 1.8.0
+// VERSION: 1.8.1
 //
 // 기능
 //  1. 전체화면 확장의 가사 칸에 ivLyrics 가사 표시 (lyrics-plus 대신)
@@ -16,6 +16,7 @@
 //     - 대기열 패널 코드와 스타일은 ivLyrics(LGPL-2.1, ivLis STUDIO)에서 가져옴
 //  4. Fullscreen 안의 ivLyrics 메뉴(번역, 제공자, 설정 등)를 ivLyrics 전체화면과 같은
 //     ☰ 버튼으로 펴고 닫는 사이드바로 표시
+//  5. ivLyrics 화면에서 홈 버튼이 안 눌리는 문제 해결
 //
 // ivLyrics, 전체화면 확장 파일은 수정하지 않습니다.
 
@@ -220,6 +221,67 @@
         patchedPush.__ivlFullscreenBridge = true;
         History.push = patchedPush;
     }
+
+    // ---------- 홈 버튼이 안 눌리는 문제 ----------
+    // Spotify 홈 버튼은 "지금 홈이다"라고 알고 있으면 이동하지 않고 맨 위로 스크롤만 함.
+    // 페이지가 바뀐 소식이 홈 버튼까지 닿지 않으면 ivLyrics 화면인데도 홈인 줄 알고 눌러도 가만히 있게 됨.
+    //  (1) 이동이 끝난 뒤 소식을 못 받은 곳에 지금 페이지를 다시 알려 줌
+    //  (2) 그래도 홈을 눌렀는데 페이지가 그대로면 직접 홈으로 이동
+    function fixHomeButton() {
+        const isHome = (path) => path === "/" || path === "/home";
+        const report = (msg) => {
+            console.warn(LOG_PREFIX, msg);
+            fetch("http://127.0.0.1:8765/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg: `${LOG_PREFIX} ${msg}` }) }).catch(() => {});
+        };
+
+        const subscribers = new Set();
+        const originalListen = History.listen;
+        History.listen = function (fn, ...rest) {
+            const entry = { seen: History.location };
+            entry.call = (location, action) => {
+                entry.seen = location;
+                // 한 곳에서 오류가 나도 나머지는 소식을 받도록 함
+                try { return fn(location, action); }
+                catch (e) { report(`이동 알림 오류 (${location?.pathname}): ${e?.message || e}`); }
+            };
+            const stop = originalListen.call(this, entry.call, ...rest);
+            subscribers.add(entry);
+            return () => { subscribers.delete(entry); return stop(); };
+        };
+        let depth = 0;
+        const settle = () => {
+            const missed = [...subscribers].filter((entry) => entry.seen !== History.location);
+            if (!missed.length) return;
+            report(`페이지 이동 소식 못 받은 곳 ${missed.length}곳에 다시 알림 (${History.location?.pathname})`);
+            missed.forEach((entry) => { if (subscribers.has(entry)) entry.call(History.location, History.action); });
+        };
+        ["push", "replace", "go", "goBack", "goForward"].forEach((name) => {
+            const original = History[name];
+            if (typeof original !== "function") return;
+            History[name] = function (...args) {
+                depth++;
+                try { return original.apply(this, args); }
+                finally { if (--depth === 0) settle(); }
+            };
+        });
+
+        window.addEventListener("click", (e) => {
+            if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            const button = e.target?.closest?.("button.main-globalNav-navLink:not(.custom-navlink)");
+            if (!button) return;
+            let homeLabel = "";
+            try { homeLabel = Spicetify.Locale?.get?.("view.web-player-home") || ""; } catch (err) { /* 아래 기본 이름 사용 */ }
+            if (![homeLabel, "홈", "Home"].includes(button.getAttribute("aria-label"))) return;
+            reverseSwitchPending = false;
+            const before = History.location;
+            setTimeout(() => {
+                if (History.location !== before || isHome(before?.pathname)) return;
+                report(`홈 버튼이 반응하지 않아 직접 이동 (${before?.pathname})`);
+                History.push("/");
+            }, 60);
+        }, true);
+    }
+    try { fixHomeButton(); } catch (e) { console.warn(LOG_PREFIX, "홈 버튼 보정 실패", e); }
 
     // ---------- 3) Fullscreen → ivLyrics 전체화면 전환 ----------
     function closeExternalFullscreen() {
