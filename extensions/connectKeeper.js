@@ -1,7 +1,7 @@
 // NAME: 스피커 끊김 방지
 // AUTHOR: 지훈
 // DESCRIPTION: Connect 스피커(오라스튜디오)에서 플리 마지막 곡·검색한 곡이 끝나고 자동재생으로 넘어갈 때 화면에서 연결이 풀리는 Spotify 버그를 막고, 풀리면 다시 연결합니다.
-// VERSION: 1.0.0
+// VERSION: 1.0.1
 //
 // 버그(영상으로 확인): 자동재생 곡으로 "저절로" 넘어가는 순간 재생 기기가 이 컴퓨터로 바뀌고, 새 곡이 멈춘 채 4:03:55 같은 엉뚱한 시간으로 보임.
 //   - 다음 곡 버튼으로 넘기거나, 플리 앞쪽 곡부터 이어서 들으면 생기지 않음.
@@ -22,7 +22,12 @@
     const LOG = "[끊김 방지]";
     const STORE_KEY = "connectKeeper:enabled";
     const TICK_MS = 200;
-    const LEAD_MS = 1200;          // 곡 끝나기 이만큼 전에 다음 곡으로 넘김
+    // 곡 끝나기 이만큼 전에 다음 곡으로 넘김. 명령이 스피커에 닿는 데 0.2~0.4초쯤 걸려 0보다는 커야 함.
+    // 너무 늦어서 버그가 나면 LEAD_STEP씩 늘려서 기억함
+    const LEAD_MIN = 600;
+    const LEAD_MAX = 1200;
+    const LEAD_STEP = 200;
+    const LEAD_KEY = "connectKeeper:lead";
     const NEAR_END_MS = 8000;      // 끊기기 직전 곡이 끝에서 이 안쪽이었을 때만 버그로 봄
     const SETTLE_MS = 700;         // 끊긴 뒤 화면 정보가 다 바뀔 때까지 기다림
     const RECOVER_GAP_MS = 20000;  // 복구를 연달아 하지 않게
@@ -97,6 +102,9 @@
     let enabled = true;
     try { enabled = localStorage.getItem(STORE_KEY) !== "0"; } catch (e) { /* 무시 */ }
 
+    let lead = LEAD_MIN;
+    try { lead = Math.min(LEAD_MAX, Math.max(LEAD_MIN, Number(localStorage.getItem(LEAD_KEY)) || LEAD_MIN)); } catch (e) { /* 무시 */ }
+
     let last = null;          // 스피커로 재생 중이던 마지막 모습 { at, device, song }
     let flowedCtx = null;     // 이 플리에서 앞 곡이 저절로 이어져 온 적이 있으면 그 플리 (이때는 버그가 안 생김)
     let skippedFor = "";
@@ -118,6 +126,11 @@
             const changed = keyOf(now) !== keyOf(before.song);
             const badPos = now.dur > 0 && now.pos > now.dur + 2000;
             if (!now.paused || !(changed || badPos)) return;
+            if (before.preSkipped && lead < LEAD_MAX) {
+                lead = Math.min(LEAD_MAX, lead + LEAD_STEP);
+                try { localStorage.setItem(LEAD_KEY, String(lead)); } catch (e) { /* 무시 */ }
+                record(`미리 넘기기가 늦었음 → 다음부터 ${lead}ms 전에 넘김`);
+            }
             recovers = recovers.filter((t) => Date.now() - t < 600000);
             if (recovers.length >= MAX_RECOVER || (recovers.length && Date.now() - recovers[recovers.length - 1] < RECOVER_GAP_MS)) {
                 record("연결이 또 풀림 → 반복되어 자동 연결을 쉬어요");
@@ -134,6 +147,18 @@
             last = null;
             recovering = false;
         }
+    }
+
+    function skipNow(song) {
+        const now = playback();
+        if (!enabled || recovering || !activeDevice()?.speaker) return;
+        const left = now ? now.dur - now.pos : 0;
+        if (!now || now.paused || keyOf(now) !== keyOf(song) || left > lead + 1500) { // 그 사이 멈추거나 되감음
+            skippedFor = "";
+            return;
+        }
+        record(`${song.name} 끝나기 ${Math.round(left)}ms 전 → 자동재생 곡으로 미리 넘김`);
+        Spicetify.Player.next();
     }
 
     function tick() {
@@ -155,20 +180,20 @@
             last = { at: Date.now(), device: dev, song };
 
             const left = song.dur - song.pos;
-            if (!song.paused && song.isTrack && !song.sleepAtEnd && song.dur > 20000 && left <= LEAD_MS && left > -3000
+            // 끝이 가까우면 정확한 시각에 넘기도록 예약
+            if (!song.paused && song.isTrack && !song.sleepAtEnd && song.dur > 20000 && left <= lead + 2 * TICK_MS && left > -3000
                 && song.provider !== "autoplay" && skippedFor !== keyOf(song)
                 && !(flowedCtx && flowedCtx === song.ctx)
                 && Spicetify.Player.getRepeat() !== 2 && nextIsAutoplay()) {
                 skippedFor = keyOf(song);
-                record(`${song.name} 끝나기 ${Math.round(left)}ms 전 → 자동재생 곡으로 미리 넘김`);
-                Spicetify.Player.next();
+                setTimeout(() => skipNow(song), Math.max(0, left - lead));
             }
             return;
         }
 
         // 스피커로 듣다가 방금 이 컴퓨터(또는 기기 없음)로 바뀜
         if (last && (!dev || dev.local)) {
-            const before = last;
+            const before = { ...last, preSkipped: skippedFor === keyOf(last.song) };
             last = null;
             flowedCtx = null;
             const nearEnd = before.song.dur > 0 && before.song.dur - before.song.pos < NEAR_END_MS;

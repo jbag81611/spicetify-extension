@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-28T06:53:46Z",
+  "updated": "2026-12-28T06:58:58Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "1.0.0",
-      "notes": "오라스튜디오로 듣다가 자동재생으로 넘어갈 때 연결이 풀리는 버그 방지·자동 재연결",
-      "sha256": "FCD54384AB577C10CA7DAE7ADB3E2D31036082586554F1B7CB2B9309A645DF3D"
+      "version": "1.0.1",
+      "notes": "곡 끝을 덜 자르게 0.6초 전에 넘김 (늦으면 자동으로 조금씩 앞당김)",
+      "sha256": "2D8C6727C6A090F9F3EDD324E19916BF6C481C0495042FD36C681F85045456BB"
     },
     {
       "file": "extUpdater.js",
