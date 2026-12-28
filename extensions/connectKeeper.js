@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.1.2
+// VERSION: 2.1.3
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -79,14 +79,41 @@
         };
     }
     function startHold(sure) {
-        if (!hold) hold = { at: Date.now(), sure: false };
+        if (!hold) hold = { at: Date.now(), sure: false, volume: lastVolume };
         if (sure) hold.sure = true;
+    }
+    // 붙잡는 동안 PC가 재생 기기라서, 이때 나온 명령은 PC로 감 (LocalCast가 PC 볼륨을 스피커 볼륨으로 바꿔 버린 적 있음).
+    // 볼륨 값은 스피커 것으로 보이게 하고, 명령은 스피커가 돌아온 뒤에 실행함
+    let lastVolume = null;
+    let seekNow = null; // 이 확장이 쓰는 원래 이동 명령
+    function guardVolume(api) {
+        let proto = api && Object.getPrototypeOf(api), d = null;
+        while (proto && !(d = Object.getOwnPropertyDescriptor(proto, "_volume"))) proto = Object.getPrototypeOf(proto);
+        if (!d?.get || !d?.set) return false;
+        Object.defineProperty(api, "_volume", {
+            configurable: true,
+            get() { return hold && hold.volume !== null ? hold.volume : d.get.call(this); },
+            set(v) { d.set.call(this, v); },
+        });
+        return true;
+    }
+    function defer(api, names) {
+        for (const name of names) {
+            const original = api?.[name];
+            if (typeof original !== "function") continue;
+            api[name] = async function (...args) {
+                while (hold) await wait(40);
+                return original.apply(this, args);
+            };
+        }
     }
     function endHold(why) {
         if (!hold) return;
         const took = Date.now() - hold.at, sure = hold.sure;
         hold = null;
         // 그동안 화면에 안 보낸 진짜 상태를 한 번에 보냄
+        const vol = gates.볼륨, api = platform().PlaybackAPI;
+        if (vol?.raw && vol.shown !== vol.raw && typeof api?.getVolumeInternal === "function") vol.raw = { ...vol.raw, volume: api.getVolumeInternal() };
         for (const [name, g] of Object.entries(gates)) if (g.raw && g.shown !== g.raw) { g.send(g.raw); mark(name, g.raw, "(나중에 보냄)"); }
         const from = Date.now() - took - 2500;
         record(`화면 유지 ${took}ms (${why}${sure ? "" : ", 확인 전"}) 통로: ${flow.filter((f) => f.at >= from).map((f) => `${f.at - (Date.now() - took)} ${f.text}`).join(" | ")}`);
@@ -128,6 +155,7 @@
         return !devices().speaker && !!p && !p.bad && !p.paused && gates.재생?.at >= hold.at;
     }
     function watchHold() {
+        if (!hold && connected(gates.기기?.raw)) { const v = platform().PlaybackAPI?._volume; if (typeof v === "number" && v >= 0) lastVolume = v; }
         if (gates.기기 && connected(gates.기기.raw)) { const p = playback(); if (p && !p.paused && !p.bad) onSpeakerAt = Date.now(); }
         if (!hold) return;
         const took = Date.now() - hold.at;
@@ -241,7 +269,7 @@
     const ROUTES = {
         async 화면(target, ms) {
             if (!devices().speaker) return false;
-            await platform().PlayerAPI.seekTo(ms);
+            await (seekNow || ((v) => platform().PlayerAPI.seekTo(v)))(ms);
             return true;
         },
         직접: (target, ms) => command(target, { endpoint: "seek_to", value: ms }),
@@ -252,7 +280,7 @@
             return true;
         },
     };
-    const healthy = () => { const p = playback(); return !!devices().speaker && !!p && !p.bad && !p.paused; };
+    const healthy = () => { const p = playback(); return !!devices().speaker && !!p && !p.bad; }; // 고쳐진 뒤 바로 멈춘 것도 정상
 
     let fixing = false;
     let gaveUp = ""; // 끝내 못 고친 곡
@@ -342,6 +370,13 @@
     gate("기기", eventsOf(platform().ConnectAPI), "update", judgeDevices);
     if (eventsOf(devicesAPI) !== eventsOf(platform().ConnectAPI)) gate("녹색바", eventsOf(devicesAPI), "update", judgeDevices);
     gate("볼륨", eventsOf(platform().PlaybackAPI), "volume", (v) => (hold ? undefined : v));
+    const playerAPI = platform().PlayerAPI;
+    if (gates.재생 && gates.기기) {
+        if (typeof playerAPI.seekTo === "function") seekNow = playerAPI.seekTo.bind(playerAPI);
+        defer(playerAPI, ["play", "pause", "resume", "skipToNext", "skipToPrevious", "seekTo"]);
+        defer(platform().PlaybackAPI, ["setVolume", "raiseVolume", "lowerVolume"]);
+    }
+    const volumeSafe = guardVolume(platform().PlaybackAPI);
     if (gates.재생) gates.재생.raw = gates.재생.shown = platform().PlayerAPI.getState?.() || null;
     // 켠 뒤 첫 곡이 끝날 때도 곡 끝인지 알 수 있게 지금 곡을 기억해 둠
     if (gates.재생?.raw) { try { judgePlayer(gates.재생.raw); } catch (e) { /* 다음 소식 때 채워짐 */ } }
@@ -361,7 +396,7 @@
     run();
     try { localStorage.removeItem("connectKeeper:soft"); } catch (e) { /* 무시 */ }
     setTimeout(lookupIds, 4000); // 켤 때마다 최신 ID로
-    record(`2.1.2 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}`);
+    record(`2.1.3 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;
