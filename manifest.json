@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:07:34Z",
+  "updated": "2026-12-28T18:13:01Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.0.1",
-      "notes": "가사 한자를 우클릭하면 훈음·읽는 법 표시. 우클릭 가사 복사는 없앰",
-      "sha256": "403EA33B7F40F269560FFEA465C75C7F43C668FD8033F369E44A2DBD5862ED3B"
+      "version": "1.1.0",
+      "notes": "전체화면에서도 팝업이 보이게 고치고, 단어 뜻을 Gemini API로 직접 빠르게 찾음 (가사 전체를 미리 찾아 둠)",
+      "sha256": "01070060A2DC5E4263F54F1F3D323AC3D08409B280ECAA67DD69F28223F3936C"
     },
     {
       "file": "ivLyricsHideCredits.js",

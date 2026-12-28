@@ -1,14 +1,16 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을 보여줌
-// VERSION: 1.0.1
+// VERSION: 1.1.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
 //  - 중국어 곡: 한 글자씩. 광둥어·보통화 중 그 노래에 맞는 줄에 색칠. 틀렸으면 다른 줄을 누르면 바뀌고 그 곡은 기억함.
 //  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
 //  - 닫기: ✕, Esc, 바깥 클릭. 노래가 다음 줄로 넘어가도 그대로 있고, 곡이 바뀌면 닫힘.
-// 훈음·읽기는 아래 사전으로 바로 보여주고, 단어 뜻과 (중국어) 이 가사에서의 읽기는 ivLyrics에 등록된 AI에게 물어봄. 한 번 물어본 것은 저장함.
+// 훈음·읽기는 아래 사전으로 바로 보여주고, 단어 뜻과 (중국어) 이 가사에서의 읽기는 AI에게 물어봄.
+//  - ivLyrics에 Gemini 키가 있으면 가장 빠른 Gemini 모델(Flash-Lite)에 직접 물어봄. 한자에 마우스를 대면 화면의 가사 전체를 미리 물어봐서, 눌렀을 때 바로 나옴.
+//  - 키가 없거나 실패하면 ivLyrics에 등록된 다른 AI에게 물어봄. 한 번 물어본 것은 저장함.
 //
 // 사전 출처 (tools/build_hanja.py 로 만듦)
 //  훈음: 대법원 인명용 한자, libhangul(BSD) / 일본어: KANJIDIC2 (c) EDRDG, CC BY-SA 4.0
@@ -11484,7 +11486,7 @@
     // ---------- AI: 단어 뜻, 이 가사에서의 읽기 ----------
     const ai = new Map(load(CACHE_KEY, []));
     function saveAi() {
-        while (ai.size > 3000) ai.delete(ai.keys().next().value);
+        while (ai.size > 5000) ai.delete(ai.keys().next().value);
         save(CACHE_KEY, [...ai]);
     }
     function providers() {
@@ -11492,14 +11494,176 @@
             return (window.AIAddonManager?.getEnabledProvidersFor?.("characterPronunciation") || []).filter((a) => typeof a.generateCharacterPronunciation === "function");
         } catch (e) { return []; }
     }
+    // LocalCast 보조 프로그램이 켜져 있으면 localcast.log에도 남김 (걸린 시간 확인용)
+    function record(msg) {
+        console.log(LOG, msg);
+        fetch("http://127.0.0.1:8765/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg: `[한자 정보] ${msg}` }) }).catch(() => { /* 없으면 무시 */ });
+    }
+    const songLine = () => { const m = item()?.metadata || {}; return `Song: "${m.title || ""}" by ${m.artist_name || ""}`; };
+
+    // ----- Gemini에 직접 묻기: 빠른 모델부터. 못 쓰는 모델은 이번 실행 동안 건너뜀
+    const FAST = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"];
+    const badModel = new Map(); // 모델 → 다시 써 봐도 되는 시각
+    function gemini() {
+        const get = (k) => { try { return window.AIAddonManager?.getAddonSetting?.("gemini", k, null); } catch (e) { return null; } };
+        try { if (window.AIAddonManager?.isProviderEnabled?.("gemini") === false) return null; } catch (e) { /* 켜진 것으로 봄 */ }
+        let raw = get("api-keys") || get("api-key") || "";
+        if (typeof raw === "string") {
+            try { raw = raw.trim().startsWith("[") ? JSON.parse(raw) : [raw]; } catch (e) { raw = [raw]; }
+        }
+        const keys = (Array.isArray(raw) ? raw : []).map((k) => String(k || "").trim()).filter(Boolean);
+        if (!keys.length) return null;
+        const mine = String(get("model") || "").replace(/^models\//, "");
+        return {
+            keys,
+            models: [...new Set([...FAST, mine].filter(Boolean))],
+            base: String(get("base-url") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, ""),
+        };
+    }
+    // 생각하는 시간을 가장 짧게
+    const thinking = (model) => (/flash-lite/.test(model) && !/2\.5/.test(model) ? { thinkingLevel: "minimal" } : /2\.5-flash/.test(model) ? { thinkingBudget: 0 } : /2\.5-pro/.test(model) ? { thinkingBudget: 128 } : { thinkingLevel: "low" });
+    async function askGemini(prompt, timeout, label) {
+        const g = gemini();
+        if (!g) throw new Error("Gemini 키 없음");
+        let last = "쓸 수 있는 모델 없음";
+        for (const model of g.models) {
+            if ((badModel.get(model) || 0) > Date.now()) continue;
+            for (const key of g.keys) {
+                const t0 = performance.now(), stop = new AbortController(), timer = setTimeout(() => stop.abort(), timeout);
+                try {
+                    const res = await fetch(`${g.base}/models/${model}:generateContent`, {
+                        method: "POST", signal: stop.signal,
+                        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+                        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, thinkingConfig: thinking(model) } }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        last = `${model} ${res.status} ${String(data.error?.message || "").slice(0, 120)}`;
+                        // 사용량 초과면 다음 키로, 모델이 없거나 설정을 못 받으면 다음 모델로
+                        if (res.status === 429 || res.status === 403) { if (key === g.keys[g.keys.length - 1]) badModel.set(model, Date.now() + 60000); continue; }
+                        if (/api key/i.test(last)) continue;
+                        if (res.status === 404 || (res.status === 400 && /model|thinking|support/i.test(last))) badModel.set(model, Date.now() + 6 * 3600000);
+                        break;
+                    }
+                    const out = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
+                    const json = JSON.parse(out.replace(/^```(?:json)?|```$/gm, "").trim());
+                    record(`${label} ${((performance.now() - t0) / 1000).toFixed(1)}초 (${model})`);
+                    return json;
+                } catch (e) {
+                    last = `${model} ${e?.name === "AbortError" ? "시간 초과" : e?.message || e}`;
+                    break;
+                } finally { clearTimeout(timer); }
+            }
+        }
+        record(`${label} 실패: ${last}`);
+        throw new Error(last);
+    }
+
+    // ----- 답 확인: 단어가 정말 이 줄의 그 자리에 있을 때만 받음
+    function accept(lang, text, at, row) {
+        if (Array.isArray(row?.[0])) row = row[0];
+        if (!Array.isArray(row) || row.some((v) => typeof v !== "string")) throw new Error("응답 형식이 맞지 않아요");
+        row = row.map((v) => v.trim().slice(0, 40));
+        let from = -1;
+        for (let i = text.indexOf(row[0]); row[0] && i >= 0; i = text.indexOf(row[0], i + 1)) if (i <= at && at < i + row[0].length) { from = i; break; }
+        if (from < 0) throw new Error("단어 위치가 맞지 않아요");
+        const out = lang === "ja"
+            ? { word: row[0], from, read: /^[ぁ-ゖァ-ヺー]+$/.test(row[1]) ? toHira(row[1]) : "", ko: row[2] || "", hun: row[3] || "" }
+            : { word: row[0], from, ko: row[1] || "", pin: pinyin(row[2]).ko ? row[2] : "", jyut: jyutKo(row[3]) ? row[3] : "", song: /^(yue|cmn)$/.test(row[4]) ? row[4] : "", hun: row[5] || "" };
+        if (!/^[가-힣 ]{2,12}$/.test(out.hun)) out.hun = "";
+        return out;
+    }
+    const keyOf = (lang, text, at) => `${lang}|${text}|${at}`;
+
+    // ----- 가사 전체를 미리 물어보기
+    const asked = new Map(); // "언어|가사 줄" → 진행 중인 요청
+    function linesOnScreen() {
+        const out = new Set();
+        for (const el of document.querySelectorAll(LINE)) {
+            const m = mainOf(el);
+            if (!m) continue;
+            const t = textNodes(m).map((n) => n.data).join("");
+            if (HAN.test(t) && t.length <= 200) out.add(t);
+        }
+        return [...out];
+    }
+    function batchPrompt(lang, lines) {
+        const list = lines.map((t, i) => `${i}: ${t}`).join("\n");
+        return lang === "ja"
+            ? `You explain kanji words in Japanese lyrics to a Korean learner.\n${songLine()}\nLyric lines:\n${list}
+For every line, list every dictionary word that contains kanji, in order. Include okurigana exactly as written in the line. Do not include particles. Skip words without kanji.
+Output compact JSON only: {"l":[[line number,[["word exactly as written","hiragana reading in this line","short Korean meaning, dictionary form, max 12 characters"],...]],...]}
+Example: 0: 夜空の星を数えた -> {"l":[[0,[["夜空","よぞら","밤하늘"],["星","ほし","별"],["数えた","かぞえた","세다"]]]]}`
+            : `You explain Chinese words in lyrics to a Korean learner.\n${songLine()}\nLyric lines:\n${list}
+Split every line into words, in order, covering every Chinese character. Keep the characters exactly as written.
+Output compact JSON only: {"song":"yue if this recording is sung in Cantonese, cmn if Mandarin","l":[[line number,[["word","short Korean meaning in this line, max 12 characters","pinyin with tone marks, one syllable per character separated by spaces","jyutping with tone numbers, one syllable per character separated by spaces"],...]],...]}
+Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛","yuè guāng","jyut6 gwong1"],["落在","~에 떨어지다","luò zài","lok6 zoi6"],["安靜","고요하다","ān jìng","on1 zing6"],["的","~의","de","dik1"],["海","바다","hǎi","hoi2"]]]]}`;
+    }
+    function keep(lang, lines, json) {
+        const song = lang === "zh" && /^(yue|cmn)$/.test(json?.song) ? json.song : "";
+        let n = 0;
+        for (const [no, words] of Array.isArray(json?.l) ? json.l : []) {
+            const text = lines[Number(no)];
+            if (!text || !Array.isArray(words)) continue;
+            let pos = 0;
+            for (const w of words) {
+                if (!Array.isArray(w) || typeof w[0] !== "string" || !w[0]) continue;
+                const from = text.indexOf(w[0], pos);
+                if (from < 0) continue; // 이 단어는 누를 때 따로 물어봄
+                pos = from + w[0].length;
+                const pin = String(w[2] || "").trim().split(/\s+/), jyut = String(w[3] || "").trim().split(/\s+/);
+                for (let i = 0; i < w[0].length; i++) {
+                    if (!HAN.test(w[0][i])) continue;
+                    const each = (a) => (a.length === w[0].length ? a[i] : "");
+                    try {
+                        const out = accept(lang, w[0], i, lang === "ja" ? w.slice(0, 3) : [w[0], String(w[1] || ""), each(pin), each(jyut), song]);
+                        out.from = from;
+                        out.pre = 1; // 훈음은 아직 안 물어봄
+                        const key = keyOf(lang, text, from + i);
+                        if (!ai.has(key)) { ai.set(key, out); n++; }
+                    } catch (e) { /* 이 글자는 누를 때 따로 물어봄 */ }
+                }
+            }
+        }
+        if (n) saveAi();
+    }
+    const CHUNK = 10, MAX_AT_ONCE = 4;
+    let running = 0;
+    const queue = [];
+    function pump() {
+        while (running < MAX_AT_ONCE && queue.length) {
+            const job = queue.shift();
+            running++;
+            job().finally(() => { running--; pump(); });
+        }
+    }
+    // first: 지금 보고 있는 줄. 그 줄이 든 묶음부터 물어봄
+    function warm(first) {
+        const lang = language(first);
+        if (lang === "ko" || !gemini()) return;
+        const now = uri(), need = (t) => !asked.has(`${lang}|${t}`) && [...t].some((c, i) => HAN.test(c) && !ai.has(keyOf(lang, t, i)));
+        const all = linesOnScreen(), at = Math.max(0, all.indexOf(first));
+        const lines = [...all.slice(at), ...all.slice(0, at)].filter(need);
+        for (let i = 0; i < lines.length; i += CHUNK) {
+            const part = lines.slice(i, i + CHUNK), prompt = batchPrompt(lang, part);
+            const work = new Promise((done) => {
+                queue.push(async () => {
+                    try { if (now === uri()) keep(lang, part, await askGemini(prompt, 20000, `가사 ${part.length}줄 미리 찾기`)); } catch (e) { /* 누를 때 따로 물어봄 */ }
+                    done();
+                });
+            });
+            for (const t of part) asked.set(`${lang}|${t}`, work);
+        }
+        while (asked.size > 2000) asked.delete(asked.keys().next().value);
+        pump();
+    }
+
     async function ask(lang, text, at, needHun) {
-        const key = `${lang}|${text}|${at}`;
-        if (ai.has(key)) return ai.get(key);
-        const list = providers();
-        if (!list.length) return null;
-        const meta = item()?.metadata || {}, ch = text[at];
+        const key = keyOf(lang, text, at), had = ai.get(key);
+        if (had && !(needHun && had.pre)) return had;
+        const ch = text[at];
         const mark = `${text.slice(0, at)}【${ch}】${text.slice(at + 1)}`;
-        const song = `Song: "${meta.title || ""}" by ${meta.artist_name || ""}\nLyric line: ${text}\nTarget character (marked with 【】, position ${at}): ${mark}\n`;
+        const song = `${songLine()}\nLyric line: ${text}\nTarget character (marked with 【】, position ${at}): ${mark}\n`;
         const hun = needHun ? `, "${ch}의 한국 훈음 (예: 별 성)"` : "";
         const prompt = lang === "ja"
             ? `You explain kanji in Japanese lyrics to a Korean learner.\n${song}
@@ -11509,29 +11673,23 @@ Example: 夜空の星を【数】えた -> {"l":[["数えた","かぞえた","�
             : `You explain Chinese characters in lyrics to a Korean learner.\n${song}
 Output compact JSON only: {"l":[["word containing the target character, exactly as written in the line","short Korean meaning of that word, max 12 characters","pinyin with tone mark of the target character in this word","jyutping with tone number of the target character in this word","yue if this recording is sung in Cantonese, cmn if sung in Mandarin"${hun}]]}
 Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng","zing6","yue"]]}`;
+        const save1 = (row) => { const out = accept(lang, text, at, row); ai.set(key, out); saveAi(); return out; };
+        // 하나만 물은 답과 미리 묻던 답 중 먼저 온 것
+        if (gemini()) {
+            const tries = [askGemini(prompt, 8000, "단어 뜻 찾기").then((j) => save1(Array.isArray(j?.l) ? j.l[0] : null))];
+            const work = asked.get(`${lang}|${text}`);
+            if (work && !needHun) tries.push(work.then(() => ai.get(key) || Promise.reject(new Error("없음"))));
+            try { return await Promise.any(tries); } catch (e) { /* 다른 AI에게 */ }
+        }
         const mgr = window.AIAddonManager;
-        for (const addon of list) {
+        for (const addon of providers()) {
             try {
                 const params = { lines: [text], characterPronunciationPrompt: prompt, lang, sourceLang: lang };
                 const res = typeof mgr._callProvider === "function" ? await mgr._callProvider(addon, "generateCharacterPronunciation", params) : await addon.generateCharacterPronunciation(params);
-                let row = Array.isArray(res?.l) ? res.l[0] : Array.isArray(res?.lines) ? res.lines[0] : null;
-                if (Array.isArray(row?.[0])) row = row[0];
-                if (!Array.isArray(row) || row.some((v) => typeof v !== "string")) throw new Error("응답 형식이 맞지 않아요");
-                row = row.map((v) => v.trim().slice(0, 40));
-                // 단어가 정말 이 줄의 그 자리에 있는지 확인
-                let from = -1;
-                for (let i = text.indexOf(row[0]); row[0] && i >= 0; i = text.indexOf(row[0], i + 1)) if (i <= at && at < i + row[0].length) { from = i; break; }
-                if (from < 0) throw new Error("단어 위치가 맞지 않아요");
-                const out = lang === "ja"
-                    ? { word: row[0], from, read: /^[ぁ-ゖァ-ヺー]+$/.test(row[1]) ? toHira(row[1]) : "", ko: row[2] || "", hun: row[3] || "" }
-                    : { word: row[0], from, ko: row[1] || "", pin: pinyin(row[2]).ko ? row[2] : "", jyut: jyutKo(row[3]) ? row[3] : "", song: /^(yue|cmn)$/.test(row[4]) ? row[4] : "", hun: row[5] || "" };
-                if (!/^[가-힣 ]{2,12}$/.test(out.hun)) out.hun = "";
-                ai.set(key, out);
-                saveAi();
-                return out;
+                return save1(Array.isArray(res?.l) ? res.l[0] : Array.isArray(res?.lines) ? res.lines[0] : null);
             } catch (e) { console.warn(LOG, addon.id, "실패:", e?.message || e); }
         }
-        return null;
+        return had || null;
     }
 
     // ---------- 보여줄 내용 만들기 ----------
@@ -11645,7 +11803,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     const style = document.createElement("style");
     style.id = "ivl-hanja-style";
     style.textContent = `
-.ivl-hanja { position: fixed; z-index: 2147483000; box-sizing: border-box; width: 340px; padding: 16px 16px 12px; border-radius: 16px; background: var(--hj-bg); color: #fff;
+.ivl-hanja { position: fixed; z-index: 2147483647; box-sizing: border-box; width: 340px; padding: 16px 16px 12px; border-radius: 16px; background: var(--hj-bg); color: #fff;
     border: 1px solid rgba(255,255,255,.17); box-shadow: 0 18px 48px rgba(0,0,0,.5); font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; font-size: 16px; font-weight: 400; line-height: 1.4;
     text-align: left; letter-spacing: 0; cursor: default; user-select: text; -webkit-user-select: text; }
 .ivl-hanja.is-word { width: 392px; }
@@ -11869,15 +12027,17 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         box.style.zoom = zoom;
         const my = pop = { box, hit, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, moved: false, anchor: { x: 0, top: 0, bottom: 0 } };
         (document.fullscreenElement || document.body).append(box);
-        const needHun = !korean(hit.ch, lang).hun, key = `${lang}|${hit.text}|${hit.at}`;
-        my.wait = lang !== "ko" && !ai.has(key) && providers().length > 0;
+        const needHun = !korean(hit.ch, lang).hun, key = keyOf(lang, hit.text, hit.at), more = needHun && !!ai.get(key)?.pre;
+        my.wait = lang !== "ko" && !ai.has(key) && (!!gemini() || providers().length > 0);
         my.anchor = anchorOf(hit.root, { from: hit.at, len: 1 }, hit);
         setModel(ai.get(key));
         my.anchor = anchorOf(hit.root, my.model, hit);
         place();
         if (accent.uri !== uri()) readAccent().then((a) => { if (pop === my) paint(box, a); });
-        if (!my.wait) { if (lang === "zh") learnDialect(my, ai.get(key)); return; }
-        const info = await ask(lang, hit.text, hit.at, needHun);
+        if (!my.wait && !more) { if (lang === "zh") learnDialect(my, ai.get(key)); return; }
+        const asking = ask(lang, hit.text, hit.at, needHun);
+        warm(hit.text); // 나머지 줄도 미리
+        const info = await asking;
         if (pop !== my) return;
         my.wait = false;
         if (lang === "zh") learnDialect(my, info);
@@ -11916,7 +12076,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         if (pop && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     }, true);
     // 마우스를 댄 한자 한 글자만 살짝 밝게
-    let raf = 0, lastHover = "";
+    let raf = 0, lastHover = "", warmTimer = 0;
     document.addEventListener("pointermove", (e) => {
         if (!enabled || raf) return;
         raf = requestAnimationFrame(() => {
@@ -11926,6 +12086,8 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
             if (key === lastHover) return;
             lastHover = key;
             mark("ivl-hanja-hover", hit ? [hit.range] : null);
+            clearTimeout(warmTimer);
+            if (hit) warmTimer = setTimeout(() => { try { warm(hit.text); } catch (err) { console.warn(LOG, err); } }, 150); // 한자에 잠깐 멈추면 미리 물어봄
         });
     }, { capture: true, passive: true });
 
@@ -11957,6 +12119,6 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     }
     (window.jihoonExtensions ||= {})["ivLyricsHanja.js"] = { isOn: () => enabled, toggle };
     // 확인용
-    window.ivlHanja = { entry, korean, kanaToKo, readingKo, pinyin, jyutKo, align, furigana, forget: () => { ai.clear(); saveAi(); } };
+    window.ivlHanja = { entry, korean, kanaToKo, readingKo, pinyin, jyutKo, align, furigana, forget: () => { ai.clear(); asked.clear(); saveAi(); } };
     console.log(LOG, "준비됨");
 })();
