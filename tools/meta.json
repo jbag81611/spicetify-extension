@@ -5,7 +5,7 @@
   },
   "extUpdater.js": {
     "name": "확장 업데이트",
-    "notes": "프로필 메뉴에 '내 업데이트'가 두 줄로 나오던 문제 수정"
+    "notes": "확장 관리 목록을 두 칸으로 나누고 이름순으로 정렬"
   },
   "ivLyricsDeviceConnect.js": {
     "name": "기기 연결",

@@ -1,7 +1,7 @@
 // NAME: 확장 업데이트
 // AUTHOR: 지훈
 // DESCRIPTION: GitHub 저장소에 확장 새 버전이 올라오면 알려주고, 버튼 한 번으로 PowerShell 업데이트를 실행합니다.
-// VERSION: 1.2.2
+// VERSION: 1.2.3
 //
 // - Spotify를 켤 때, 그 뒤 10초마다, Spotify 창으로 돌아올 때 새 버전을 확인합니다.
 //   LocalCast 보조 프로그램이 저장소의 최신 커밋 번호를 대신 읽어 줌 (횟수 제한·캐시 없음) → 바뀌었을 때만 manifest.json을 받음.
@@ -271,7 +271,10 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
 .ext-upd-refresh-note { font-size: 12px; font-weight: 400; color: #b3b3b3; white-space: nowrap; }
 .ext-upd-head .ext-upd-refresh-btn { width: 30px; height: 30px; }
 .ext-upd-head .ext-upd-refresh { margin-left: 0; top: 0; gap: 8px; flex-direction: row-reverse; }
-.ext-upd-dialog.is-manager { width: min(520px, calc(100vw - 32px)); }
+.ext-upd-dialog.is-manager { width: min(780px, calc(100vw - 32px)); }
+.ext-upd-dialog.is-manager .ext-upd-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+@media (max-width: 640px) { .ext-upd-dialog.is-manager .ext-upd-body { grid-template-columns: minmax(0, 1fr); } }
+.ext-upd-dialog.is-manager .ext-upd-row-main .ext-upd-btn { align-self: flex-start; margin-top: 6px; }
 .ext-upd-dialog.is-manager .ext-upd-notes { white-space: normal; word-break: keep-all; line-height: 1.4; }
 .ext-upd-dialog.is-manager .ext-upd-row { padding: 12px 14px; gap: 14px; }
 .ext-upd-name-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -449,6 +452,9 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
 
     // ---------- 확장 관리 창 ----------
     const isLocalCast = (file) => file === "localcast.js";
+    // 영어로 시작하는 이름 먼저, 그다음 가나다순 (한국어 정렬은 한글을 앞에 두므로 따로 나눔)
+    const latinFirst = (e) => (/^[\x00-\x7f]/.test(e.name || e.file) ? 0 : 1);
+    const byName = (a, b) => latinFirst(a) - latinFirst(b) || (a.name || a.file).localeCompare(b.name || b.file, "ko");
     const readOff = () => { try { const v = JSON.parse(localStorage.getItem(OFF_KEY)); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
     const offAtStart = readOff(); // 켤 때 꺼져 있던 것 = 지금 실제로 안 돌고 있는 것
     // 바로 켜고 끌 수 있는 확장은 window.jihoonExtensions 에 스스로 등록해 둠. 나머지는 화면을 새로 고쳐야 적용됨
@@ -484,7 +490,7 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
             const b = el("button", "ext-upd-btn", up.isNew ? "설치" : "업데이트");
             b.type = "button";
             b.addEventListener("click", () => { closeManager(); runUpdate([ext.file]); });
-            row.append(b);
+            main.append(b);
         }
         if (ext.file === "extUpdater.js") row.append(el("span", "ext-upd-always", "항상 켜짐"));
         else if (cur !== null) {
@@ -505,7 +511,7 @@ html.ext-upd-has [data-testid="user-widget-link"]::after {
         const focused = document.activeElement?.dataset?.file;
         const top = body.scrollTop;
         body.textContent = "";
-        const list = (manifest?.extensions || []).filter((e) => !isLocalCast(e.file));
+        const list = (manifest?.extensions || []).filter((e) => !isLocalCast(e.file)).sort(byName);
         if (!list.length) body.append(el("div", "ext-upd-notes", "목록을 아직 받지 못했어요. 새로고침 버튼을 눌러 주세요."));
         for (const ext of list) body.append(managerRow(ext));
         body.scrollTop = top;

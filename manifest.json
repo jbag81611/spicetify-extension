@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T14:30:16Z",
+  "updated": "2026-12-28T14:32:27Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -11,9 +11,9 @@
     {
       "file": "extUpdater.js",
       "name": "확장 업데이트",
-      "version": "1.2.2",
-      "notes": "프로필 메뉴에 '내 업데이트'가 두 줄로 나오던 문제 수정",
-      "sha256": "2596D5252F0D1482F0772E03B972DC1E32D7514CA0A47893223A1C3E4BEA2E7B"
+      "version": "1.2.3",
+      "notes": "확장 관리 목록을 두 칸으로 나누고 이름순으로 정렬",
+      "sha256": "EBE7150F15117FFF43CAAEE3ABE567FD02BDA5163C6F061D23A22B5BD931C316"
     },
     {
       "file": "ivLyricsAiLyricSync.js",
