@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.1.1
+// VERSION: 2.1.2
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -29,7 +29,7 @@
     const REACH_MS = 350;        // 명령이 스피커에 닿는 데 걸리는 시간
     const LAG_MS = 500;          // 곡이 바뀌었다는 소식은 실제 시작보다 이만큼 늦게 옴 (정상일 때 0.4~0.6초로 나옴)
     const HOLD_MS = 6000;        // 화면을 붙잡아 두는 최대 시간
-    const SUSPECT_MS = 500;      // 버그인지 확인될 때까지 잠깐 붙잡는 시간
+    const SUSPECT_MS = 1800;     // 버그인지 확인될 때까지 잠깐 붙잡는 시간
     const KEEP_MS = 15 * 60000;  // 스피커에서 재생하던 기억을 믿는 시간
 
     const platform = () => Spicetify.Platform || {};
@@ -51,6 +51,15 @@
     let good = null;      // 마지막으로 멀쩡했던 재생 상태
     let onSpeakerAt = 0;  // 마지막으로 스피커가 재생 중이던 시각
     let track = { key: "", at: 0 }; // 지금 곡과 그 곡이 시작된 시각
+    // 통로로 들어온 진짜 상태와 화면에 보냈는지를 시간순으로 남김 (확인용)
+    let flow = [];
+    const brief = (name, d) => name === "볼륨" ? `${Math.round((d?.volume ?? 0) * 100)}%`
+        : name === "재생" ? (d?.item ? `${String(d.item.name || "").slice(0, 8)} ${d.isPaused ? "멈춤" : "재생"} ${Math.round((Number(d.positionAsOfTimestamp) || 0) / 100) / 10}` : "곡 없음")
+            : connected(d) ? "스피커" : "PC";
+    function mark(name, d, how) {
+        flow.push({ at: Date.now(), text: `${name}:${brief(name, d)}${how}` });
+        if (flow.length > 40) flow.shift();
+    }
     const keyOf = (s) => (s?.item ? `${s.item.uri}|${s.item.uid || ""}` : "");
     const masking = () => enabled && !window.LocalCastAPI?.getState?.()?.casting;
 
@@ -63,6 +72,8 @@
             g.raw = data;
             let out = data;
             try { out = judge(data, g); } catch (e) { console.warn(LOG, e); }
+            mark(name, data, out === undefined ? "(막음)" : out === data ? "" : "(고쳐 보냄)");
+            g.at = Date.now();
             Promise.resolve().then(run);
             return out === undefined ? undefined : g.send(out);
         };
@@ -76,8 +87,9 @@
         const took = Date.now() - hold.at, sure = hold.sure;
         hold = null;
         // 그동안 화면에 안 보낸 진짜 상태를 한 번에 보냄
-        for (const g of Object.values(gates)) if (g.raw && g.shown !== g.raw) g.send(g.raw);
-        if (sure) record(`화면 유지 ${took}ms (${why})`);
+        for (const [name, g] of Object.entries(gates)) if (g.raw && g.shown !== g.raw) { g.send(g.raw); mark(name, g.raw, "(나중에 보냄)"); }
+        const from = Date.now() - took - 2500;
+        record(`화면 유지 ${took}ms (${why}${sure ? "" : ", 확인 전"}) 통로: ${flow.filter((f) => f.at >= from).map((f) => `${f.at - (Date.now() - took)} ${f.text}`).join(" | ")}`);
     }
     const connected = (c) => !!c?.activeDevice && !c.activeDevice.isLocal;
     // 틀린 상태를 받으면 "스피커에서 정상 재생 중"인 모습으로 바꿔서 화면에 보냄
@@ -87,8 +99,13 @@
     });
     function judgePlayer(s) {
         const p = describe(s);
-        if (!masking() || !p || p.uri.startsWith("spotify:local:")) return s;
         const now = Date.now();
+        if (masking() && !p) {
+            // 넘어가는 순간 곡 정보가 잠깐 비어서 옴. 스피커에서 듣던 중이면 다음 소식이 올 때까지 앞 화면을 둠
+            if (good && !(gates.재생?.shown?.isPaused) && now - onSpeakerAt < 10000) { startHold(false); return undefined; }
+            return s;
+        }
+        if (!masking() || p.uri.startsWith("spotify:local:")) return s;
         if (keyOf(s) !== track.key) track = { key: keyOf(s), at: now - LAG_MS };
         const recent = now - onSpeakerAt < 10000;
         if (p.bad && recent && gaveUp !== p.key) { startHold(true); return smooth(s); }
@@ -105,13 +122,20 @@
         if (connected(g.shown) && atChange && now - onSpeakerAt < 10000) { startHold(p.bad); return undefined; }
         return c;
     }
+    // 붙잡은 뒤 PC에서 제대로 재생 중이라는 소식이 왔으면 직접 PC로 바꾼 것
+    function movedToPc() {
+        const p = playback();
+        return !devices().speaker && !!p && !p.bad && !p.paused && gates.재생?.at >= hold.at;
+    }
     function watchHold() {
         if (gates.기기 && connected(gates.기기.raw)) { const p = playback(); if (p && !p.paused && !p.bad) onSpeakerAt = Date.now(); }
         if (!hold) return;
         const took = Date.now() - hold.at;
         if (fixing) hold.sure = true;
-        if (healthy()) endHold("정상으로 돌아옴");
-        else if (hold.sure ? took > HOLD_MS || (!fixing && took > 1500) : took > SUSPECT_MS) endHold(hold.sure ? "못 고침" : "버그 아님");
+        // 통로마다 소식이 따로 오므로 기기 소식을 전하는 통로가 모두 스피커로 돌아온 뒤에 놓음
+        const back = healthy() && (connected(gates.녹색바?.raw ?? gates.기기?.raw) || took > 3000);
+        if (back) endHold("정상으로 돌아옴");
+        else if (hold.sure ? took > HOLD_MS || (!fixing && took > 1500) : took > SUSPECT_MS || (took > 250 && movedToPc())) endHold(hold.sure ? "못 고침" : "버그 아님");
     }
 
     // ---------- 상태 ----------
@@ -213,9 +237,6 @@
         if (res.status === 404) { delete realIds[target.name]; lookupIds(); }
         throw new Error(`${res.status} ${text.slice(0, 100)}`);
     }
-    const SOFT_KEY = "connectKeeper:soft";
-    let soft = { ok: 0, fail: 0 };
-    try { soft = { ...soft, ...JSON.parse(localStorage.getItem(SOFT_KEY)) }; } catch (e) { /* 무시 */ }
     // PC가 이미 연결을 놓았으면 PC용 명령은 PC에서만 움직이므로, 스피커를 지정해서 직접 보냄
     const ROUTES = {
         async 화면(target, ms) {
@@ -224,11 +245,6 @@
             return true;
         },
         직접: (target, ms) => command(target, { endpoint: "seek_to", value: ms }),
-        // 이미 재생 중인 스피커에 "재생"을 보내면 소리를 안 건드리고 시각만 다시 보고하는지 시험. 세 번 안 되면 그만둠
-        async 재생신호(target) {
-            if (soft.fail >= 3 && !soft.ok) return false;
-            return command(target, { endpoint: "resume" });
-        },
         async 웹(target, ms) {
             const res = await Spicetify.CosmosAsync.put(`https://api.spotify.com/v1/me/player/seek?position_ms=${ms}&device_id=${target.id}`);
             const status = statusOf(res);
@@ -247,7 +263,7 @@
         record(`시각 오류 감지: ${song.name} (${song.provider || "?"}) 표시 ${Math.round(song.pos / 1000)}초 / 화면 ${devices().speaker ? "아직 붙어 있음" : "연결 놓음"} → ${target.name}에 위치 다시 알림`);
         const notes = [];
         try {
-            for (const name of ["재생신호", "화면", "직접", "직접", "화면", "직접", "웹"]) {
+            for (const name of ["화면", "직접", "직접", "화면", "직접", "웹"]) {
                 const now = playback();
                 if (healthy() || !now) break;
                 if (now.uri !== song.uri && !now.bad && !now.paused) break; // 다른 곡으로 정상적으로 넘어감
@@ -257,16 +273,11 @@
                     notes.push(`${name} ${Math.round(ms)}ms`);
                 } catch (e) {
                     notes.push(`${name} 실패(${e?.message || e})`);
-                    if (name === "재생신호") { soft.fail += 1; try { localStorage.setItem(SOFT_KEY, JSON.stringify(soft)); } catch (err) { /* 무시 */ } }
+                    await wait(300);
                     continue;
                 }
-                const end = Date.now() + (name === "재생신호" ? 600 : 1800);
+                const end = Date.now() + 1800;
                 while (Date.now() < end && !healthy()) await wait(40);
-                if (name === "재생신호") {
-                    soft[healthy() ? "ok" : "fail"] += 1;
-                    try { localStorage.setItem(SOFT_KEY, JSON.stringify(soft)); } catch (e) { /* 무시 */ }
-                    continue;
-                }
                 // 스피커는 고쳐졌는데 화면이 아직이면 기기 정보를 새로 받음
                 if (!healthy()) Promise.resolve().then(() => platform().ConnectDiscoveryAPI?.startActiveDiscovery?.()).catch(() => { /* 무시 */ });
             }
@@ -348,8 +359,9 @@
         setInterval(run, 150);
     }
     run();
+    try { localStorage.removeItem("connectKeeper:soft"); } catch (e) { /* 무시 */ }
     setTimeout(lookupIds, 4000); // 켤 때마다 최신 ID로
-    record(`2.1.1 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}`);
+    record(`2.1.2 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}`);
 
     // ---------- 프로필 메뉴에서 켜고 끄기 ----------
     let tries = 0;

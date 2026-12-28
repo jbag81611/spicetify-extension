@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-28T13:27:20Z",
+  "updated": "2026-12-28T13:34:37Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "2.1.1",
+      "version": "2.1.2",
       "notes": "스피커에서 자동재생으로 넘어갈 때 녹색 바와 재생 시간이 안 끊기고 이어져 보이게 함",
-      "sha256": "77372527FC9782BEC48FCCF001D868049513693AE5FA083052FD5EC170014321"
+      "sha256": "23A2028453F7C85F1E017085A3F7119A0BB981E6556A4D751E3F3A5D782E3571"
     },
     {
       "file": "extUpdater.js",
