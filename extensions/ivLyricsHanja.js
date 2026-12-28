@@ -1,13 +1,13 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.5.0
+// VERSION: 1.6.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
 //    히라가나·가타카나 단어는 단어째로 묶어서 뜻·읽는 법·기본형(외래어는 원어)을 보여줌.
 //  - 영어(로마자) 단어: 이 가사에서의 뜻·발음·기본형, 숙어로 쓰였으면 숙어 뜻까지. 어느 나라 곡에 섞여 있어도 됨.
-//  - 영어 가사의 한국어 번역 줄을 우클릭하면 그 문장의 문법 설명.
+//  - 영어 가사의 한국어 번역 줄을 우클릭하면 문장 성분(주어·동사·목적어·보어·부사)과 관용구·수준 있는 문법 설명.
 //  - 중국어 곡: 단어(安靜)면 단어 뜻과 글자마다 훈음·광둥어·보통화, 한 글자면 그 글자만. 그 노래에 맞는 쪽에 색칠.
 //    틀렸으면 다른 쪽을 누르면 바뀌고 그 곡은 기억함.
 //  - 중국어 곡에서 ivLyrics 메뉴 → 변환 → "발음"을 켜면, 한자마다 바로 위에 발음(보통화 병음 / 광둥어 월병)을 붙임.
@@ -11596,6 +11596,7 @@
         const mine = String(get("model") || "").replace(/^models\//, "");
         return {
             keys,
+            mine,
             models: [...new Set([...FAST, mine].filter(Boolean))],
             base: String(get("base-url") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, ""),
         };
@@ -11618,11 +11619,12 @@
         if (!rows.length && !l.some((x) => x[1].length)) throw new Error(`답을 읽지 못함: ${text.slice(0, 80)}`);
         return { song, l: l.length ? l : rows };
     }
-    async function askGemini(prompt, timeout, label, think) {
+    async function askGemini(prompt, timeout, label, best) {
         const g = gemini();
         if (!g) throw new Error("Gemini 키 없음");
         let last = "쓸 수 있는 모델 없음";
-        for (const model of g.models) {
+        // best: 빠르기보다 내용이 중요할 때. ivLyrics에서 고른 모델부터 씀
+        for (const model of best && g.mine ? [...new Set([g.mine, ...g.models])] : g.models) {
             if ((badModel.get(model) || 0) > Date.now()) continue;
             for (const key of g.keys) {
                 const t0 = performance.now(), stop = new AbortController(), timer = setTimeout(() => stop.abort(), timeout);
@@ -11630,7 +11632,7 @@
                     const res = await fetch(`${g.base}/models/${model}:generateContent`, {
                         method: "POST", signal: stop.signal,
                         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-                        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, thinkingConfig: think && /flash-lite/.test(model) && !/2\.5/.test(model) ? { thinkingLevel: think } : thinking(model) } }),
+                        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, thinkingConfig: best && /flash-lite/.test(model) && !/2\.5/.test(model) ? { thinkingLevel: "low" } : thinking(model) } }),
                     });
                     const data = await res.json().catch(() => ({}));
                     if (!res.ok) {
@@ -11825,36 +11827,61 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
         return had || null;
     }
 
-    // ----- 영어 문장의 문법 설명. 결과: [[문장 속 표현, 문법 이름, 설명], ...]
+    // ----- 영어 문장의 문법 설명. 결과: { s: [[표현, 문장 성분], ...], p: [[문장 속 표현, 이름, 설명], ...] }
+    const ROLES = { 주어: "#8ec5ff", 동사: "#ff9f9f", 목적어: "#ffd27a", 보어: "#b5e48c", 부사: "#cdb7ff", 접속사: "", 부르는말: "", 감탄사: "" };
     const isEnglish = (t) => { const n = (re) => (t.match(re) || []).length; return enWords(t).length >= 2 && n(/[A-Za-zÀ-ɏ]/g) > n(/[\u3040-\u30ff\u3400-\u9fff가-힣]/g) * 2; };
     async function askGrammar(text, meaning) {
-        const key = `en|${text}`, had = known.get(key)?.g;
+        const key = `en|${text}`, had = known.get(key)?.g2;
         if (had) return had;
         const all = linesOnScreen(LATIN), i = all.indexOf(text);
-        const prompt = `You are an English teacher explaining the grammar of a song lyric line to a Korean learner. Write in Korean (해요체).
+        const prompt = `You are an expert English teacher analysing a song lyric line for a Korean learner who already knows basic grammar (upper-intermediate). Write in Korean (해요체).
 ${songLine()}
 Previous line: ${all[i - 1] || "-"}
 LINE TO EXPLAIN: ${text}
 Next line: ${all[i + 1] || "-"}
 Korean translation shown to the learner: ${meaning || "-"}
-Give 1 to 4 grammar points, most important first. Only points that are really in this line: sentence structure or word order, tense and verb patterns, clauses, inversion or omitted words, informal or poetic forms. Do not list plain vocabulary meanings. If the sentence continues from the previous line or into the next line, explain it with that in mind.
-Each row: ["the exact words copied from the line","grammar name in Korean, max 14 characters","explanation in Korean, max 70 characters, saying what it does in this sentence"]
-Output compact JSON only: {"l":[["...","...","..."],...]}
-Example for "Why do the birds go on singing?" -> {"l":[["Why do the birds go","의문사 의문문","의문사 뒤에 do를 두고 주어(the birds)+동사원형 순서로 물어요."],["go on singing","go on + 동명사","'계속 ~하다'라는 뜻이에요. on 뒤에는 동사에 -ing를 붙여 써요."]]}`;
+
+Part 1 "s": divide the WHOLE line, in order, into its sentence elements. Each row: ["exact words copied from the line","label"].
+Labels, use only these: 주어, 동사, 목적어, 보어, 부사, 접속사, 부르는말, 감탄사.
+- 동사 includes auxiliaries, not, and the particle of a phrasal verb. Put an adverb or prepositional phrase that modifies the verb or the sentence under 부사.
+- Keep modifiers and relative clauses together with their noun. A clause used as an object is one 목적어. If a subordinate clause stands on its own (when, if, because...), label its conjunction 접속사 and then divide the clause too.
+- Label a question word by its function. Skip words that are omitted in the line.
+
+Part 2 "l": 0 to 4 points that are really worth learning for this level. Each row: ["exact words copied from the line","name in Korean, max 16 characters","explanation in Korean, 40 to 120 characters"].
+- FIRST look for idioms, set phrases, phrasal verbs, collocations and cultural references, and explain the real meaning and nuance, not the literal one.
+- THEN advanced grammar: subjunctive and unreal conditionals, perfect aspects and their nuance, participle clauses, inversion, cleft and emphasis, ellipsis, omitted relatives, gerund versus infinitive, unusual word order, slang and spoken contractions, poetic licence.
+- NEVER include basics: be-verb, simple past or present tense, subject-verb agreement, plurals, articles, ordinary word order, simple commands, addressing someone, or the plain meaning of an easy word. If nothing is worth explaining, return an empty list rather than a basic point.
+- Say why it is used here and what feeling it gives. Use the previous and next lines when the sentence continues across lines.
+
+Output compact JSON only: {"s":[["...","..."],...],"l":[["...","...","..."],...]}
+Example for "Those were the days, my friend" -> {"s":[["Those","주어"],["were","동사"],["the days","보어"],["my friend","부르는말"]],"l":[["Those were the days","관용구","글자 그대로는 '그것들이 그날들이었다'지만, 지나간 좋은 시절을 그리워하며 '그때가 참 좋았지'라고 할 때 쓰는 굳어진 표현이에요."]]}`;
         const read = (rows) => {
-            const out = (Array.isArray(rows) ? rows : []).filter((v) => Array.isArray(v) && v.length >= 3 && v.every((x) => typeof x === "string") && /[가-힣]/.test(v[2])).slice(0, 4).map((v) => [v[0].trim().slice(0, 80), v[1].trim().slice(0, 30), v[2].trim().slice(0, 160)]);
-            if (!out.length) throw new Error("응답 형식이 맞지 않아요");
-            known.set(key, { ...known.get(key), g: out });
+            const ok = (Array.isArray(rows) ? rows : []).filter((v) => Array.isArray(v) && v.every((x) => typeof x === "string"));
+            const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(v[2])).slice(0, 4).map((v) => [v[0].trim().slice(0, 80), v[1].trim().slice(0, 30), v[2].trim().slice(0, 240)]);
+            // 문장에 정말 있는 표현만, 앞에서부터 차례로
+            const low = text.toLowerCase().replace(/[’`]/g, "'");
+            let pos = 0;
+            for (const [words, label] of ok.filter((v) => v.length === 2)) {
+                const role = label.replace(/\s/g, ""), w = words.trim().replace(/[’`]/g, "'").replace(/^[\s,.!?;:]+|[\s,.!?;:]+$/g, "");
+                const at = w ? low.indexOf(w.toLowerCase(), pos) : -1;
+                if (at < 0 || !(role in ROLES)) continue;
+                parts.push([at, w.length, role]);
+                pos = at + w.length;
+            }
+            if (!parts.length && !points.length) throw new Error("응답 형식이 맞지 않아요");
+            const out = { s: parts, p: points }, line = { ...known.get(key), g2: out };
+            delete line.g;
+            known.set(key, line);
             saveAi();
             return out;
         };
-        if (gemini()) { try { return read((await askGemini(prompt, 15000, "문법 설명", "low"))?.l); } catch (e) { /* 다른 AI에게 */ } }
+        if (gemini()) { try { return read((await askGemini(prompt, 20000, "문법 설명", true))?.l); } catch (e) { /* 다른 AI에게 */ } }
         const mgr = window.AIAddonManager;
         for (const addon of providers()) {
             try {
                 const params = { lines: [text], characterPronunciationPrompt: prompt, lang: "en", sourceLang: "en" };
                 const res = typeof mgr._callProvider === "function" ? await mgr._callProvider(addon, "generateCharacterPronunciation", params) : await addon.generateCharacterPronunciation(params);
-                return read(res?.l || res?.lines);
+                return read([...(res?.s || []), ...(res?.l || res?.lines || [])]);
             } catch (e) { console.warn(LOG, addon.id, "실패:", e?.message || e); }
         }
         return null;
@@ -12057,7 +12084,13 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
 .lyrics-karaoke-char > .hj-py { bottom: 86%; color: var(--lyrics-color-inactive); -webkit-text-fill-color: var(--lyrics-color-inactive); transition: color .2s, -webkit-text-fill-color .2s; }
 :is(.lyrics-karaoke-char--done, .lyrics-karaoke-char--active) > .hj-py, .lyrics-karaoke-line.is-complete .hj-py { color: var(--lyrics-color-active); -webkit-text-fill-color: var(--lyrics-color-active); }
 .hj-line { font-size: 19px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
-.ivl-hanja.is-grammar .hj-main > .hj-dim { white-space: normal; }
+.ivl-hanja.is-grammar { width: max-content; min-width: 340px; max-width: 720px; }
+.ivl-hanja.is-grammar .hj-main > .hj-dim { white-space: normal; margin-top: 8px; }
+.hj-parse { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.hj-parse > span { display: inline-flex; flex-direction: column; }
+.hj-parse .t { font-size: 20px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.hj-parse .t u { text-decoration: none; border-bottom: 2.5px solid var(--c, rgba(255,255,255,.35)); padding-bottom: 1px; -webkit-box-decoration-break: clone; }
+.hj-parse small { margin-top: 3px; font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--c, var(--hj-dim)); }
 .hj-rule { padding: 9px 8px; margin: 0 -8px; border-top: 1px solid rgba(255,255,255,.11); }
 .hj-rule:hover { background: rgba(255,255,255,.07); }
 .hj-rule b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
@@ -12163,11 +12196,36 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const head = el("div", "hj-head"), main = el("div", "hj-main"), list = el("div", "hj-list");
         const waiting = () => el("span", "hj-wait", "뜻 찾는 중…");
         if (m.grammar) {
-            main.append(el("div", "hj-line", m.text, "en"));
+            // 문장 성분: 표현마다 밑줄과 이름. 사이에 남은 말은 이름 없이 그대로
+            if (m.points?.s?.length) {
+                const parse = el("div", "hj-parse");
+                let pos = 0, last = null;
+                const between = (to) => {
+                    const rest = m.text.slice(pos, to), mark = rest.trim();
+                    if (!mark) return;
+                    if (last && !/[A-Za-zÀ-ɏ0-9]/.test(mark)) last.append(mark); // 쉼표·물음표는 앞말에 붙임
+                    else { const c = el("span"), t = el("span", "t", mark, "en"); c.append(t); parse.append(c); last = t; }
+                };
+                for (const [at, len, role] of m.points.s) {
+                    between(at);
+                    const c = el("span"), t = el("span", "t", "", "en");
+                    t.append(el("u", "", m.text.slice(at, at + len)));
+                    c.append(t, el("small", "", role === "부르는말" ? "부르는 말" : role));
+                    if (ROLES[role]) c.style.setProperty("--c", ROLES[role]);
+                    c.addEventListener("pointerenter", () => { if (pop) pop.focus = { from: at, len }; });
+                    c.addEventListener("pointerleave", () => { if (pop) pop.focus = null; });
+                    parse.append(c);
+                    last = t;
+                    pos = at + len;
+                }
+                between(m.text.length);
+                main.append(parse);
+            } else main.append(el("div", "hj-line", m.text, "en"));
             if (m.meaning) main.append(el("div", "hj-dim", m.meaning));
             head.append(main, buttons(m.text, ["en-us", "en"]));
             if (!m.points) list.append(el("div", "hj-foot", wait ? "문법을 살펴보는 중…" : "설명을 가져오지 못했어요. 잠시 뒤에 다시 눌러 주세요."));
-            for (const [part, name, text] of m.points || []) {
+            else if (!m.points.p.length) list.append(el("div", "hj-foot", "따로 짚을 만한 관용구나 어려운 문법은 없는 문장이에요."));
+            for (const [part, name, text] of m.points?.p || []) {
                 const row = el("div", "hj-rule");
                 row.append(el("b", "", part, "en"), el("i", "", name), el("p", "", text));
                 // 설명에 마우스를 대면 문장에서 그 부분만 표시
@@ -12298,7 +12356,14 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
     function place() {
         const { box, anchor, zoom, model } = pop;
         const vw = window.innerWidth / zoom, vh = window.innerHeight / zoom, a = { x: anchor.x / zoom, top: anchor.top / zoom, bottom: anchor.bottom / zoom, l: anchor.l / zoom, r: anchor.r / zoom };
-        const w = box.offsetWidth, h = box.offsetHeight, gap = 14;
+        const gap = 14;
+        if (pop.grammar) {
+            const room = Math.min(720, vw - 24);
+            box.style.maxWidth = `${room}px`;
+            // 붙잡아 둔 줄 옆에 둘 때는 그 옆자리만큼만
+            if (heldOf(pop) && a.top - box.offsetHeight - gap < 8) box.style.maxWidth = `${Math.max(340, Math.min(room, Math.max(a.l, vw - a.r) - 30))}px`;
+        }
+        const w = box.offsetWidth, h = box.offsetHeight;
         const clampY = (y) => Math.max(8, Math.min(vh - h - 8, y));
         let below = a.top - h - gap < 8 && vh - a.bottom - h - gap > a.top - h - gap;
         let left = Math.max(12, Math.min(vw - w - 12, a.x - w / 2)), top = below ? a.bottom + gap : a.top - h - gap, aside = false;
@@ -12522,7 +12587,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
-            const had = known.get(`en|${hit.text}`)?.g;
+            const had = known.get(`en|${hit.text}`)?.g2;
             my.wait = !had;
             setModel(had);
             wake();

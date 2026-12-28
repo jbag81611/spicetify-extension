@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T19:03:10Z",
+  "updated": "2026-12-28T19:59:40Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.5.0",
-      "notes": "영어 가사의 번역 줄을 우클릭하면 문법 설명",
-      "sha256": "5A6C732136E85EBCB9077EF67076645C5BA2A0D9186062F1C629EAC8E2DA9F6F"
+      "version": "1.6.0",
+      "notes": "영어 문장 성분 표시, 관용구·수준 있는 문법 위주 설명, 내용에 맞춰 넓어지는 창",
+      "sha256": "1376CAC4C2BE7E7973E4ED2A59A6DBCDFB15D2AE81C7047E4F889ECBE3B26B13"
     },
     {
       "file": "ivLyricsHideCredits.js",
