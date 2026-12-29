@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T10:35:31Z",
+  "updated": "2026-12-29T10:45:39Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.10.0",
-      "notes": "중국어 문장 풀이를 깔끔하게: 조사처럼 쓰인 글자만 설명, 단어를 누르면 글자별 내용",
-      "sha256": "B72056DA1300CF9C1905BCF214E2BDCB6B5BF9D8448A9B3307EAA0728484E077"
+      "version": "1.11.0",
+      "notes": "중국어 문장 풀이에서 글자마다 발음(한글·병음, 광둥어 곡은 월병) 표시",
+      "sha256": "61549CA845E8A0E246EAA18B80372EA98DD56E9BDABFAA1C63BD848A8D8D49BF"
     },
     {
       "file": "ivLyricsHideCredits.js",

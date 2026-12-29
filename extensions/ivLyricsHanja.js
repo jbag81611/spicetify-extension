@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.10.0
+// VERSION: 1.11.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -13,6 +13,7 @@
 //  - 중국어 곡: 단어(安靜)면 단어 뜻과 글자마다 훈음·광둥어·보통화, 한 글자면 그 글자만. 그 노래에 맞는 쪽에 색칠.
 //    틀렸으면 다른 쪽을 누르면 바뀌고 그 곡은 기억함.
 //  - 중국어 번역 줄 우클릭: 문장을 단어로 나눠 뜻을 붙이고, 훈음만으로는 알 수 없는 말(的·了·還·會·把처럼 조사나 어미 노릇을 하는 글자)만 설명.
+//    글자마다 위에 발음(한글, 병음 / 광둥어 곡이면 월병)을 붙임.
 //    단어를 누르면 그 단어의 창(글자별 훈음·읽기)으로 바뀌고, ‹ 버튼으로 문장으로 돌아옴.
 //  - 중국어 곡에서 ivLyrics 메뉴 → 변환 → "발음"을 켜면, 한자마다 바로 위에 발음(보통화 병음 / 광둥어 월병)을 붙임.
 //  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
@@ -12337,8 +12338,12 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
 .hj-parse.is-zh button { display: inline-flex; flex-direction: column; align-items: center; padding: 3px 6px 5px; border: 0; border-radius: 9px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
 .hj-parse.is-zh button:hover { background: rgba(255,255,255,.1); }
 .hj-parse.is-zh .t { font-size: 23px; font-weight: 600; }
+.hj-parse.is-zh .t { display: inline-flex; gap: 5px; }
+.hj-parse.is-zh .c { display: inline-flex; flex-direction: column; align-items: center; }
+.hj-parse.is-zh .c i { min-height: 1.3em; font-style: normal; font-size: 13px; font-weight: 400; line-height: 1.3; white-space: nowrap; color: var(--hj-dim); }
+.hj-parse.is-zh .c i.is-py { font-size: 13.5px; font-weight: 500; color: #fff; }
 .hj-parse.is-zh small { margin-top: 1px; font-size: 13px; font-weight: 400; color: var(--hj-dim); }
-.hj-parse.is-zh .is-role .t { padding: 0 5px; border-radius: 7px; background: var(--hj-tile); color: var(--hj-ink); font-weight: 700; }
+.hj-parse.is-zh .is-role .g { padding: 0 5px; border-radius: 7px; background: var(--hj-tile); color: var(--hj-ink); font-weight: 700; }
 .hj-parse.is-zh .is-role small { color: #fff; }
 .hj-role { display: flex; align-items: center; gap: 14px; padding: 8px; margin: 0 -8px; border-top: 1px solid rgba(255,255,255,.11); }
 .hj-role:hover { background: rgba(255,255,255,.07); }
@@ -12475,7 +12480,13 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
                     const word = m.text.slice(at, at + len), c = el("button", roles.has(word) ? "is-role" : "");
                     c.type = "button";
                     c.title = "눌러서 글자별 훈음·읽기 보기";
-                    c.append(el("span", "t", word, zh), el("small", "", mean));
+                    const t = el("span", "t", "", zh);
+                    [...word].forEach((ch, n) => {
+                        const one = el("span", "c"), read = HAN.test(ch) ? pyMark(ch, pop.say || "cmn", m.text, at + n) : "";
+                        one.append(el("i", "", read ? (pop.say === "yue" ? jyutKo(read) : pinyin(read).ko) : "", "ko"), el("i", "is-py", read, "en"), el("span", "g", ch));
+                        t.append(one);
+                    });
+                    c.append(t, el("small", "", mean));
                     // 단어를 누르면 그 단어의 창으로
                     c.addEventListener("click", () => {
                         const { hit, grammar } = pop, to = at + Math.max(0, word.search(HAN));
@@ -12918,6 +12929,12 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
             if (accent.uri !== uri()) readAccent().then((a) => { if (pop === my) paint(box, a); });
             const work = askStudy(lang, hit.text, grammar.meaning, (part) => { if (pop === my && my.wait) setModel(part); });
             studyNext(lang, hit.text);
+            if (lang === "zh") {
+                // 여러 음을 가진 글자(覺, 長)는 이 가사에서의 발음을 AI가 알려주면 바꿔 줌
+                learnDialect(my);
+                warm(hit.text, lang);
+                asked.get(`${lang}|${hit.text}`)?.then(() => { if (pop !== my) return; learnDialect(my); render(); place(); });
+            }
             if (had) return;
             const points = await work;
             if (pop !== my) return;
