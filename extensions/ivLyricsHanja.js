@@ -1,12 +1,13 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.7.3
+// VERSION: 1.8.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
 //    히라가나·가타카나 단어는 단어째로 묶어서 뜻·읽는 법·기본형(외래어는 원어)을 보여줌.
-//  - 영어(로마자) 단어: 이 가사에서의 뜻·발음·기본형, 숙어로 쓰였으면 숙어 뜻까지. 어느 나라 곡에 섞여 있어도 됨.
+//  - 영어(로마자) 단어: 발음·기본형과 품사별 여러 뜻. 색칠된 뜻이 이 가사에서 쓰인 뜻. 이어동사(give up, turn … off)는 한 덩어리.
+//    어느 나라 곡에 섞여 있어도 됨.
 //  - 영어 가사의 한국어 번역 줄을 우클릭하면 문장 성분(S V O C M)과 관용구·수준 있는 문법을 짧게 설명.
 //    번역 줄에 마우스를 잠깐 대면 미리 물어보고, 창을 열면 다음 몇 줄도 미리 물어봄.
 //  - 중국어 곡: 단어(安靜)면 단어 뜻과 글자마다 훈음·광둥어·보통화, 한 글자면 그 글자만. 그 노래에 맞는 쪽에 색칠.
@@ -11515,9 +11516,19 @@
         guessed.set(text, out);
         return out;
     }
-    const enWords = (text) => [...text.matchAll(/[A-Za-zÀ-ÖØ-öø-ɏ]+(?:[-'’][A-Za-zÀ-ÖØ-öø-ɏ]+)*(?:(?<=in)['’])?/g)].map((m) => ({ from: m.index, len: m[0].length }));
+    // 'cause, 'em처럼 앞이 줄어든 말과 drinkin', an'처럼 뒤가 줄어든 말은 작은따옴표까지 한 단어
+    const enWords = (text) => [...text.matchAll(/(?:(?<![A-Za-z])['’](?=(?:cause|cuz|em|til|bout|round|neath|tis|twas|n)(?![A-Za-z])))?[A-Za-zÀ-ÖØ-öø-ɏ]+(?:[-'’][A-Za-zÀ-ÖØ-öø-ɏ]+)*(?:(?<=in|\ban|\bol|\blil)['’](?![A-Za-z]))?/gi)].map((m) => ({ from: m.index, len: m[0].length }));
+    // 이어동사 어림잡기: AI 답이 오기 전에 쓰는 흔한 것들. 답이 오면 그쪽을 따름
+    const VERBS = ["give gives gave given giving givin:up in away", "get gets got gotten getting gettin:up over off along by through away back", "take takes took taken taking takin:off over back away", "turn turns turned turning turnin:on off up down around away", "come comes came coming comin:on back over up along", "go goes went gone going goin:on away by off out", "break breaks broke broken breaking breakin:up down out", "hold holds held holding holdin:on up back", "let lets letting lettin:go down out", "wake wakes woke woken waking wakin:up", "pick picks picked picking pickin:up", "grow grows grew grown growing growin:up", "find finds found finding findin:out", "figure figured figuring:out", "work works worked working workin:out", "run runs ran running runnin:away out", "make makes made making makin:up out", "put puts putting puttin:on off up down away", "look looks looked looking lookin:back up", "move moves moved moving movin:on", "carry carries carried carrying carryin:on", "calm calmed calming:down", "settle settled settling:down", "slow slowed slowing:down", "shut shuts shutting:up down", "stand stands stood standing standin:up", "sit sits sat sitting sittin:down", "show shows showed showing:up off", "set sets setting:up off", "throw throws threw thrown throwing:away up", "fade faded fading fadin:away", "pass passed passing:out by away", "burn burned burning burnin:out down up", "cheer cheered:up", "hang hangs hung hanging hangin:on out up", "keep keeps kept keeping keepin:on up", "blow blows blew blown blowing:up away out", "light lit lights lighting:up", "mess messed messing messin:up", "end ends ended ending:up"];
+    const PHRASAL = new RegExp(`(?<![A-Za-z'’])(?:${VERBS.map((v) => { const [forms, ends] = v.split(":"); return `(?:${forms.replace(/ /g, "|")})['’]? (?:${ends.replace(/ /g, "|")})`; }).join("|")})(?![A-Za-z'’-])`, "gi");
+    const partsHave = (parts, at) => parts.some(([from, len]) => at >= from && at < from + len);
     function wordAt(lang, text, at) {
-        if (lang === "en") return enWords(text).find((w) => at >= w.from && at < w.from + w.len) || { from: at, len: 1 };
+        if (lang === "en") {
+            const w = lookup("en", text, at);
+            if (w?.parts?.length) return { from: w.parts[0][0], len: w.parts[0][1], parts: w.parts };
+            if (!known.get(`en|${text}`)?.w) for (const m of text.matchAll(PHRASAL)) if (at >= m.index && at < m.index + m[0].length) return { from: m.index, len: m[0].length };
+            return enWords(text).find((w2) => at >= w2.from && at < w2.from + w2.len) || { from: at, len: 1 };
+        }
         if (lang === "zh") {
             const w = lookup("zh", text, at);
             if (w && HAN.test(w.word)) return { from: w.from, len: w.word.length };
@@ -11553,6 +11564,7 @@
     // "언어|가사 줄" → { w: [단어들], s: 광둥어/보통화, x: { 자리: 따로 물어본 답 } }
     try { localStorage.removeItem("ivl-hanja:ai:v1"); } catch (e) { /* 옛 형식 */ }
     const known = new Map(load(CACHE_KEY, []));
+    for (const [k, line] of known) if (k.startsWith("en|") && [...(line.w || []), ...Object.values(line.x || {})].some((v) => !v.parts)) { delete line.w; delete line.x; } // 뜻이 하나뿐이던 옛 형식
     let saveTimer = 0, savedCount = 0;
     function saveAi() {
         savedCount++;
@@ -11563,6 +11575,10 @@
     function lookup(lang, text, at) {
         const line = known.get(`${lang}|${text}`);
         if (!line) return null;
+        if (lang === "en") {
+            const one = Object.values(line.x || {}).find((v) => partsHave(v.parts, at)), all = one ? null : line.w?.find((v) => partsHave(v.parts, at));
+            return one || (all ? { ...all, pre: 1 } : null);
+        }
         if (line.x?.[at]) return line.x[at];
         const w = line.w?.find((v) => at >= v.from && at < v.from + v.word.length);
         if (!w) return null;
@@ -11689,21 +11705,71 @@
     const kanaOnly = (t) => /^[ぁ-ゖァ-ヺー]+$/.test(t || "");
     // 기본형(なった → なる) 또는 외래어의 원어(キス → kiss)
     const baseOf = (word, v) => { const t = String(v || "").trim().slice(0, 40); return t !== word && (/^[\u3400-\u9fff々ぁ-ゖァ-ヺー]+$/.test(t) || (/^[ァ-ヺー・]+$/.test(word) && /^[A-Za-zÀ-ÿ' -]{2,}$/.test(t))) ? t : ""; };
-    // [단어, 뜻, 발음기호, 한글 발음, 기본형, 숙어, 숙어 뜻]
+    // [단어(이어동사면 덩어리), 이 가사에서의 뜻, 발음기호, 한글 발음, 기본형, 줄이지 않은 꼴, 품사별 뜻, 숙어]
     const plainWord = (t) => t.toLowerCase().replace(/[’`]/g, "'").replace(/^'|'$/g, "");
-    function english(word, from, row) {
-        const v = row.map((x) => String(x ?? "").trim().slice(0, 60));
-        const base = plainWord(v[4] || "") !== plainWord(word) && LATIN.test(v[4] || "") ? v[4] : "";
-        const phrase = /\s/.test(v[5] || "") && v[6] ? v[5] : "";
-        return { word, from, ko: v[1] || "", ipa: (v[2] || "").replace(/^[/[]|[/\]]$/g, ""), say: /^[가-힣ㄱ-ㅎ ]+$/.test(v[3] || "") ? v[3] : "", base, phrase, phraseKo: phrase ? v[6] : "" };
+    const POS = { v: "verb", n: "noun", adj: "adjective", adv: "adverb", prep: "preposition", conj: "conjunction", pron: "pronoun", interj: "interjection", aux: "auxiliary", det: "determiner", "modal verb": "auxiliary", modal: "auxiliary", "auxiliary verb": "auxiliary", "phr v": "phrasal verb" };
+    const POS_ALL = new Set([...Object.values(POS), "contraction", "idiom", "particle", "article", "number", "abbreviation"]);
+    // "verb: 마시다, *술을 마시다 / noun: 음료, 술" → 품사마다 뜻 목록. *이 이 가사에서 쓰인 뜻
+    function readSenses(t) {
+        const out = [];
+        let used = false;
+        for (const part of String(t || "").split(/\s*\/\s*(?=\*?\s*[A-Za-z. ]+:)/)) {
+            const m = /^\*?\s*([A-Za-z. ]+?)\s*:\s*(.+)$/.exec(part);
+            if (!m) continue;
+            const raw = m[1].toLowerCase().replace(/\./g, "").trim(), pos = POS[raw] || raw;
+            if (!POS_ALL.has(pos)) continue;
+            const all = m[2].split(/\s*[,;]\s*/).filter((v) => /[가-힣]/.test(v)).map((v) => {
+                const on = !used && v.includes("*");
+                if (on) used = true;
+                return { t: v.replace(/\*/g, "").trim().slice(0, 24), on };
+            });
+            const show = all.slice(0, 4), hit = all.findIndex((v) => v.on);
+            if (hit > 3) show[3] = all[hit];
+            if (show.length) out.push({ pos, items: show });
+        }
+        const hit = out.findIndex((v) => v.items.some((x) => x.on));
+        if (hit > 0) out.unshift(...out.splice(hit, 1)); // 이 가사에서 쓰인 품사를 맨 위로
+        return out.slice(0, 3);
+    }
+    // 답의 단어가 줄의 어디인지. "turn ... off"처럼 떨어져 있으면 조각마다 하나씩
+    function placeWord(text, own, word, start, ok) {
+        const pieces = word.split(/\s*(?:\.{2,}|…)\s*/).map((v) => enWords(v).map((w) => plainWord(v.slice(w.from, w.from + w.len)))).filter((v) => v.length);
+        const find = (piece, from, to) => {
+            for (let i = from; i <= Math.min(to, own.length - piece.length); i++) if (piece.every((v, n) => plainWord(text.slice(own[i + n].from, own[i + n].from + own[i + n].len)) === v)) return i;
+            return -1;
+        };
+        for (let first = start; pieces.length && (first = find(pieces[0], first, own.length)) >= 0; first++) {
+            const spots = [[first, pieces[0].length]];
+            for (const piece of pieces.slice(1)) {
+                const next = spots[spots.length - 1][0] + spots[spots.length - 1][1], i = find(piece, next, next + 6);
+                if (i < 0) break;
+                spots.push([i, piece.length]);
+            }
+            if (spots.length < pieces.length) continue;
+            const parts = spots.map(([i, n]) => [own[i].from, own[i + n - 1].from + own[i + n - 1].len - own[i].from]);
+            if (!ok || ok(parts)) return { parts, next: first + pieces[0].length };
+        }
+        return null;
+    }
+    function english(text, parts, row) {
+        const v = row.map((x) => String(x ?? "").trim());
+        const word = parts.map(([from, len]) => text.slice(from, from + len)).join(" … ");
+        const other = (t) => { const x = (t || "").slice(0, 60); return LATIN.test(x) && !/[가-힣]/.test(x) && plainWord(x) !== plainWord(word) ? x : ""; };
+        const full = other(v[5]), base = other(v[4]), idiom = /^([^=:]+?)\s*[=:]\s*(.+)$/.exec(v[7] || "");
+        return {
+            word, from: parts[0][0], parts, ko: (v[1] || "").slice(0, 40), ipa: (v[2] || "").replace(/^[/[]|[/\]]$/g, "").slice(0, 60),
+            say: /^[가-힣ㄱ-ㅎ ]+$/.test(v[3] || "") ? v[3].slice(0, 40) : "", base: base === full ? "" : base, full, senses: readSenses(v[6]),
+            phrase: idiom && /\s/.test(idiom[1]) && LATIN.test(idiom[1]) ? idiom[1].slice(0, 60) : "", phraseKo: idiom ? idiom[2].slice(0, 60) : "",
+        };
     }
     // ----- 답 확인: 단어가 정말 이 줄의 그 자리에 있을 때만 받음
     function accept(lang, text, at, row) {
         if (Array.isArray(row?.[0])) row = row[0];
         if (lang === "en") {
             if (!Array.isArray(row) || !row[1]) throw new Error("응답 형식이 맞지 않아요");
-            const w = wordAt("en", text, at);
-            return english(text.slice(w.from, w.from + w.len), w.from, row);
+            const own = enWords(text), w = own.find((q) => at >= q.from && at < q.from + q.len) || { from: at, len: 1 };
+            const spot = placeWord(text, own, String(row[0] || ""), 0, (parts) => partsHave(parts, at));
+            return english(text, spot ? spot.parts : [[w.from, w.len]], row);
         }
         if (!Array.isArray(row) || row.some((v) => typeof v !== "string")) throw new Error("응답 형식이 맞지 않아요");
         row = row.map((v) => v.trim().slice(0, 40));
@@ -11729,14 +11795,22 @@
         }
         return [...out];
     }
-    const EN_FIELDS = `Fields: 1 word as written; 2 short Korean meaning as used in this line, max 14 characters; 3 IPA without slashes; 4 pronunciation in Hangul; 5 dictionary form if inflected, contracted or slang (gave: give, gonna: going to, lovin': loving), otherwise empty; 6 the idiom or phrasal verb in its dictionary form ONLY if the word is part of one in this line, otherwise empty; 7 its short Korean meaning, otherwise empty.`;
+    const EN_FIELDS = `Each word is one row of 8 strings:
+1 the word exactly as written in the line. A phrasal verb (give up, get over, look after, run out of) is ONE row covering the verb and its particles, exactly as written: "gave up on". If other words stand between, join the pieces with " ... ": "turn ... off". A verb with an ordinary preposition or direction (go to, sit in, walk down) is not a phrasal verb.
+2 Korean meaning as used in this line, max 14 characters
+3 IPA without slashes
+4 pronunciation in Hangul
+5 dictionary form if it differs (gave: give, drinkin': drink, gave up on: give up on), otherwise ""
+6 the full form if letters are dropped or contracted, as it is meant HERE (drinkin': drinking, gonna: going to, 'cause: because, I'd: I would or I had, he's: he is or he has, ain't: is not...), otherwise ""
+7 the main dictionary meanings in Korean grouped by part of speech, like a vocabulary book: "verb: 마시다, *술을 마시다 / noun: 음료, 술". Part of speech in English (verb, noun, adjective, adverb, preposition, conjunction, pronoun, auxiliary, interjection, phrasal verb). 1 to 4 clearly different meanings each, max 10 characters per meaning, at most 3 parts of speech, common ones only. Put * before exactly ONE meaning: the one used in this line. If the meaning used here is rare, slang or figurative, still include it and mark it.
+8 "idiom = Korean meaning" ONLY if the word belongs to a fixed idiom in this line that is not already the row itself (make love to = ~와 사랑을 나누다), otherwise ""`;
     function batchPrompt(lang, lines) {
         const list = lines.map((t, i) => `${i}: ${t}`).join("\n");
         if (lang === "en") return `You explain English (or other Latin-script) words in song lyrics to a Korean learner.\n${songLine()}\nLyric lines:\n${list}
 For every line, list its words in order, exactly as written. Skip articles, personal pronouns, forms of be, bare interjections and non-Latin text.
 ${EN_FIELDS}
-Output compact JSON only: {"l":[[line number,[["word","meaning","ipa","hangul","base","phrase","phrase meaning"],...]],...]}
-Example: 0: I never gave up on you -> {"l":[[0,[["never","결코 ~않다","ˈnevər","네버","","",""],["gave","포기했다","ɡeɪv","게이브","give","give up on","~를 포기하다"],["up","(give up on의 일부)","ʌp","업","","give up on","~를 포기하다"]]]]}`;
+Output compact JSON only: {"l":[[line number,[["word","meaning","ipa","hangul","dictionary form","full form","meanings","idiom"],...]],...]}
+Example: 0: I'm drinkin' to turn it off -> {"l":[[0,[["drinkin'","술 마시는","ˈdrɪŋkɪn","드링킨","drink","drinking","verb: 마시다, *술을 마시다 / noun: 음료, 술",""],["turn ... off","끄다","tɜːrn ɔːf","턴 오프","","","phrasal verb: *끄다, 흥미를 잃게 하다, 길을 벗어나다",""]]]]}`;
         return lang === "ja"
             ? `You explain the words of Japanese lyrics to a Korean learner.\n${songLine()}\nLyric lines:\n${list}
 Split every line into words, in order, covering all Japanese text (kanji, hiragana and katakana). Keep each word exactly as written in the line.
@@ -11757,12 +11831,16 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
             if (lang === "en") {
                 const own = enWords(text);
                 let k = 0;
+                const taken = [];
                 for (const row of words) {
                     if (!Array.isArray(row)) continue;
-                    const i = own.findIndex((w, n2) => n2 >= k && plainWord(text.slice(w.from, w.from + w.len)) === plainWord(String(row[0] || "")));
-                    if (i < 0 || !row[1]) continue;
-                    k = i + 1;
-                    out.push(english(text.slice(own[i].from, own[i].from + own[i].len), own[i].from, row));
+                    if (!row[1]) continue;
+                    // 이어동사 조각으로 이미 쓴 단어는 다시 쓰지 않음
+                    const spot = placeWord(text, own, String(row[0] || ""), k, (parts) => !parts.some(([f, n2]) => taken.some(([f2, n3]) => f < f2 + n3 && f2 < f + n2)));
+                    if (!spot) continue;
+                    k = spot.next;
+                    taken.push(...spot.parts);
+                    out.push(english(text, spot.parts, row));
                 }
                 if (out.length) { known.set(`en|${text}`, { ...known.get(`en|${text}`), w: out }); n++; }
                 continue;
@@ -11787,7 +11865,7 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         }
         if (n) saveAi();
     }
-    const CHUNK = { ja: 6, zh: 10, en: 6 }, MAX_AT_ONCE = 6;
+    const CHUNK = { ja: 6, zh: 10, en: 3 }, MAX_AT_ONCE = 6;
     let running = 0;
     const queue = [];
     function pump() {
@@ -11803,7 +11881,7 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         const now = uri(), re = { ja: JP, zh: HAN, en: LATIN }[lang], need = (t) => !asked.has(`${lang}|${t}`) && !known.get(`${lang}|${t}`)?.w && re.test(t);
         const all = linesOnScreen(re), at = Math.max(0, all.indexOf(first));
         // 영어는 단어가 많아서 보고 있는 줄부터 여섯 줄씩만
-        const lines = lang === "en" ? (need(first) ? all.slice(at, at + CHUNK.en).filter(need) : []) : [...all.slice(at), ...all.slice(0, at)].filter(need);
+        const lines = lang === "en" ? (need(first) ? all.slice(at, at + 6).filter(need) : []) : [...all.slice(at), ...all.slice(0, at)].filter(need);
         for (let i = 0; i < lines.length; i += CHUNK[lang]) {
             const part = lines.slice(i, i + CHUNK[lang]), prompt = batchPrompt(lang, part);
             const work = new Promise((done) => {
@@ -11825,10 +11903,11 @@ Example: 0: 月光落在安靜的海 -> {"song":"cmn","l":[[0,[["月光","달빛
         const mark = `${text.slice(0, at)}【${ch}】${text.slice(at + 1)}`;
         const song = `${songLine()}\nLyric line: ${text}\nTarget character (marked with 【】, position ${at}): ${mark}\n`;
         const hun = needHun ? `, "${ch}의 한국 훈음 (예: 별 성)"` : "";
-        const prompt = lang === "en" ? `You explain English (or other Latin-script) words in song lyrics to a Korean learner.\n${song}Target word: ${(() => { const w = wordAt("en", text, at); return text.slice(w.from, w.from + w.len); })()}
+        const prompt = lang === "en" ? `You explain English (or other Latin-script) words in song lyrics to a Korean learner.\n${song}Target word: ${(() => { const w = enWords(text).find((q) => at >= q.from && at < q.from + q.len) || { from: at, len: 1 }; return text.slice(w.from, w.from + w.len); })()}
 ${EN_FIELDS}
-Output compact JSON only, one row for the target word: {"l":[["word","meaning","ipa","hangul","base","phrase","phrase meaning"]]}
-Example: I never 【g】ave up on you -> {"l":[["gave","포기했다","ɡeɪv","게이브","give","give up on","~를 포기하다"]]}`
+Output compact JSON only, exactly one row, for the target word or for the phrasal verb it belongs to: {"l":[["word","meaning","ipa","hangul","dictionary form","full form","meanings","idiom"]]}
+Example: I never 【g】ave up on you -> {"l":[["gave up on","~를 포기했다","ɡeɪv ʌp ɑːn","게이브 업 온","give up on","","phrasal verb: *~를 포기하다, ~에 기대를 버리다",""]]}
+Example: better than 【d】rinkin' alone -> {"l":[["drinkin'","술 마시는","ˈdrɪŋkɪn","드링킨","drink","drinking","verb: 마시다, *술을 마시다 / noun: 음료, 술",""]]}`
             : lang === "ja"
             ? `You explain kanji in Japanese lyrics to a Korean learner.\n${song}
 Find the word in this line that contains the target character. A conjugated verb or adjective is one word together with its okurigana, auxiliaries and endings. A particle is a word of its own.
@@ -11868,7 +11947,7 @@ Example: 月光落在安【靜】的海 -> {"l":[["安靜","고요하다","jìng
     const isEnglish = (t) => { const n = (re) => (t.match(re) || []).length; return enWords(t).length >= 2 && n(/[A-Za-zÀ-ɏ]/g) > n(/[\u3040-\u30ff\u3400-\u9fff가-힣]/g) * 2; };
     function grammarPrompt(lines, all) {
         const i = all.indexOf(lines[0].text), j = all.indexOf(lines[lines.length - 1].text);
-        return `You analyse English song lyric lines for a Korean learner who already knows basic grammar (upper-intermediate).
+        return `You are a top English teacher for Korean students (수능, TOEIC level). You read English song lyric lines with a student who already knows basic grammar and can look up single words on their own.
 ${songLine()}
 Line before: ${all[i - 1] || "-"}
 LINES TO EXPLAIN:
@@ -11881,32 +11960,41 @@ PARTS (2 strings): ["exact words copied from the line","label"]. Divide the WHOL
 Labels: S subject, V verb, O object (IO and DO when there are two), C complement, OC object complement, M adverb or prepositional phrase modifying the verb or sentence, Conj conjunction, - for vocatives and interjections.
 - V includes auxiliaries, not, and the particle of a phrasal verb. Label a question word by its function.
 - Keep modifiers and relative clauses together with their noun. A clause used as an object is one O. For a subordinate clause standing on its own (when, if, because...), label the conjunction Conj, then divide the clause with S' V' O' C' M'.
+- When the whole line is only a participle or to-infinitive phrase, never give it one label: divide it inside with V' O' C' M' (Makin' love to V' / his tonic and gin O').
 
-TYPE (4 strings, exactly one per line): ["the words that show it, copied from the line","sentence type in Korean","meaning in Korean, max 18 characters","why it is that type and the tone it gives, in Korean, max 28 characters"].
-Decide the type first, before looking for anything else. Choose from: 평서문, 명령문 (starts with a base verb, no subject; also Don't..., Please..., Never...), 청유문 (Let's, Shall we), 의문문, 부가의문문, 수사의문문, 감탄문 (What a..., How...), 기원문 (May you..., God bless), 주어 생략 (Gotta go, Been waiting), 명사구 or 부사구 (no verb, not a full sentence), 앞줄에 이어짐.
-A line that starts with a base verb is 명령문 unless the line before clearly leads into it (ending in to, will, can, let me, and + verb...), in which case it is 앞줄에 이어짐.
-For 평서문 and an ordinary 의문문 leave the last two strings "".
+TYPE (4 strings, exactly one per line): ["the words that show it, copied from the line","type in Korean","meaning in Korean, max 18 characters","why, and what it does or how it feels here, in Korean, max 28 characters"].
+- Full sentence: 평서문, 명령문 (base verb, no subject; also Don't..., Never...), 청유문 (Let's), 의문문, 부가의문문, 수사의문문, 감탄문 (What a..., How...), 기원문 (May you..., God bless), 주어 생략 (Gotta go, Been waiting).
+- Not a full sentence: its grammar name, and in the last string say which words of the line before or after it belongs to: 분사구문, 현재분사구 or 과거분사구 (modifying a noun), to부정사구, 동명사구, 관계사절, 부사절, 명사절, 전치사구, 명사구.
+- A line that starts with a base verb is 명령문 unless the line before clearly leads into it (ending in to, will, can, let me, and + verb...); then write 앞줄에 이어짐.
+- For 평서문, ordinary 의문문, 전치사구 and 명사구 leave the last two strings "".
 
-POINTS (4 strings): ["exact words copied from the line","type in Korean, max 10 characters","meaning in Korean, max 18 characters","nuance or when it is used, in Korean, max 24 characters"]. 0 to 4 per line, in order of how much a learner needs it to read the line correctly: grammar and structure of the sentence first, then real idioms, then nuance.
-- FIRST, always: a small word used in a way a learner would not expect, above all at the start of a line. Examples: For = because, as = while/because/like, yet, but = only, so, that, till, nor, lest, save = except, should = if, may = wish, what/how in exclamations, there, it as a dummy subject, like = as if. Type: its part of speech here (접속사, 전치사, 부사...). Meaning: what it means here. Last string: the job it does in this line and how it differs from its usual use. Skip it only when the word has its ordinary everyday sense.
-- Idioms, phrasal verbs, set phrases, cultural references: only if the expression is really fixed (a dictionary lists it, or the meaning cannot be guessed from the words). Give the real meaning. An ordinary adjective + noun or verb + noun, like "better place" or "hold my hand", is NOT an idiom: never call it 관용구, 관용표현 or 숙어, and do not make a point of it.
-- MANDATORY: check every line against this list and give a point for EACH structure that is present, even if the line looks easy. Never leave one out: 간접의문문 (know what it is, wonder if...), 명사절 that/whether/what, 관계대명사·관계부사 (also when omitted), 복합관계사 (whatever, wherever...), 가정법 (if, wish, as if, without, would/could have p.p.), 분사구문, 분사의 후치수식, 도치, 강조구문 (It is ~ that, do 강조), 생략, 동격, 가주어·가목적어, 의미상 주어, 사역·지각동사 + 목적격보어, 완료시제의 느낌, 과거완료, 조동사 + have p.p., 수동태의 특이한 꼴, to부정사의 용법 (결과, 이유, be to), 동명사와 to부정사의 뜻 차이, 비교 구문 (the more ~ the more, no more than...), 부분부정·이중부정, 삽입절, 시제 일치의 예외.
-  Type: the Korean grammar name. Meaning: what that part means in this line. Last string: the form to notice, such as word order (예: 의문사 + 주어 + 동사 어순).
-- Also spoken contractions, slang and poetic licence.
-- Telegraphic Korean notes only: end with a noun or a stem, never a full sentence (no ~예요, ~습니다, ~다). Do not repeat the type or the meaning in the last string; leave it "" if there is nothing to add.
-- Apart from the MANDATORY list, never include basics (be-verb, simple tenses, agreement, plurals, articles, addressing someone, plain meanings of easy words). Do not repeat the TYPE as a point. Never pad: no points is better than a weak or doubtful one.
+POINTS (4 strings): ["exact words copied from the line","type in Korean, max 10 characters","meaning in Korean, max 18 characters","what makes it confusing or how to recognise it, in Korean, max 28 characters"]. 0 to 5 per line, most important first.
+Judge for yourself, as an experienced teacher, where a Korean student would stop, misread or be unable to explain the line, and explain exactly those places. Look at every word of the line once for these typical traps:
+- to: is it a to-infinitive (which use: 명사적, 형용사적, 부사적 목적·결과·이유·판단) or the preposition to + noun/-ing (look forward to, used to -ing, make love to)? be to, used to, have to versus have + O + to, 의문사 + to.
+- Apostrophes: what is hidden in it. 'd = would or had, 's = is, has or possessive, dropped letters (makin', 'cause, 'em, o'), ain't, y'all, double contractions (I'd've, shouldn't've). Explain the ambiguous and the colloquial ones, not I'm, it's, don't, can't, you're, I'll.
+- -ing and p.p.: gerund, participle, 분사구문 or progressive? Past tense or p.p.? What does it modify?
+- Clauses: 간접의문문 and its word order, that (접속사, 관계대명사, 동격, 지시, so ~ that), what (관계대명사 or 의문사), whether/if, omitted relatives and that, relative adverbs, whatever/wherever.
+- Adverbs and small words that mislead: hardly, barely, still, yet, even, just, only, ever, once, though, too, either, rather, much, long, way; as, for, but, so, since, while, like, than, till used in an unexpected sense; adverbs that look like adjectives and the reverse; a word whose part of speech is not the usual one.
+- Verb patterns: 사역·지각동사 + O + 원형/분사, wish and if with 가정법, had better, would rather, modal + have p.p., perfect tenses with a nuance, unusual passives, get + p.p.
+- Order and omission: 도치, 강조구문, do 강조, 생략, 삽입, 가주어·가목적어, comparison patterns, 부분부정, 이중부정, poetic word order, nonstandard grammar (she don't, them boys).
+- Fixed idioms and phrasal verbs whose meaning cannot be guessed from the words. An ordinary combination such as "better place" or "hold my hand" is not an idiom.
+If one of these is really there, always explain it. If the line is simply easy, give no points.
+Never explain: the dictionary meaning of a single ordinary word (the student taps the word for that), be-verbs, simple tenses, agreement, plurals, articles, plain and/but, addressing someone. Do not repeat the TYPE as a point. No weak or doubtful points.
+Check that each point is correct for THIS line, using the lines before and after.
+Telegraphic Korean notes only: end with a noun or a stem, never a full sentence (no ~예요, ~습니다, ~다). Do not repeat the type or the meaning in the last string.
 
 Output compact JSON only: {"l":[[line number,[PARTS, TYPE and POINTS rows]],...]}
 Example: 0: Those were the days, my friend -> {"l":[[0,[["Those","S"],["were","V"],["the days","C"],["my friend","-"],["Those were","평서문","",""],["Those were the days","관용구","그때가 참 좋았지","지나간 좋은 시절을 그리워할 때"]]]]}
 Example: 0: For we were young -> {"l":[[0,[["For","Conj"],["we","S'"],["were","V'"],["young","C'"],["we were","평서문","",""],["For","접속사","왜냐하면 ~니까","앞말의 이유를 덧붙임, because보다 시적"]]]]}
 Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where you are","O"],["I wonder","평서문","",""],["where you are","간접의문문","네가 어디 있는지","의문사 + 주어 + 동사 어순"]]]]}
-Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"],["Make","명령문","더 나은 곳을 만들어요","주어 You 생략, 함께하자고 호소하는 느낌"]]]]}`;
+Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"],["Make","명령문","더 나은 곳을 만들어요","주어 You 생략, 함께하자고 호소하는 느낌"]]]]}
+Example (line before: There's an old man sitting next to me): 0: Makin' love to his tonic and gin -> {"l":[[0,[["Makin' love to","V'"],["his tonic and gin","O'"],["Makin' love to","현재분사구","술잔을 애지중지하며","앞줄 an old man을 꾸밈, sitting과 나란히"],["Makin'","g 탈락","= making","말하듯 -ing의 g를 뺀 꼴"],["to his tonic and gin","전치사 to","~에게, ~을 상대로","to부정사 아님, 뒤에 명사"],["Makin' love to","비유","술을 연인 대하듯 음미","make love to = 사랑을 나누다"]]]]}`;
     }
     // done: 답이 끝까지 왔을 때만 저장
     function readGrammar(text, rows, done) {
         const ok = (Array.isArray(rows) ? rows : []).filter((v) => Array.isArray(v) && v.every((x) => typeof x === "string"));
         const cut = (v, n) => String(v || "").trim().slice(0, n);
-        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(v[2]) && !/^(평서문|의문문)$/.test(v[1].trim())).slice(0, 5).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
+        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(`${v[2]}${v[3] || ""}`) && !/^(평서문|의문문)$/.test(v[1].trim())).slice(0, 6).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
         // 문장에 정말 있는 표현만, 앞에서부터 차례로
         const low = text.toLowerCase().replace(/[’`]/g, "'");
         let pos = 0;
@@ -11925,8 +12013,8 @@ Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"]
                 const word = text.slice(at, at + len), hint = role === "Conj" && CONJ_HINT[word.toLowerCase()];
                 if (hint && !points.some((v) => v[0].toLowerCase() === word.toLowerCase())) points.unshift([word, "접속사", ...hint]);
             }
-            const key = `en|${text}`, line = { ...known.get(key), g6: out };
-            delete line.g; delete line.g2; delete line.g3; delete line.g4; delete line.g5;
+            const key = `en|${text}`, line = { ...known.get(key), g7: out };
+            delete line.g; delete line.g2; delete line.g3; delete line.g4; delete line.g5; delete line.g6;
             known.set(key, line);
             saveAi();
         }
@@ -11936,7 +12024,7 @@ Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"]
     const answerRows = (l, n, only) => (l || []).find((x) => Number(x?.[0]) === n && Array.isArray(x[1]))?.[1] || (only && typeof l?.[0]?.[0] === "string" ? l : null);
     const studying = new Map(); // 가사 줄 → { work, part, show }
     function askGrammar(text, meaning, show) {
-        const had = known.get(`en|${text}`)?.g6;
+        const had = known.get(`en|${text}`)?.g7;
         if (had) return Promise.resolve(had);
         const now = studying.get(text);
         // 여러 줄을 묶어 미리 묻는 중인 줄을 눌렀으면 기다리지 않고 그 줄만 바로 물어봄
@@ -11970,13 +12058,13 @@ Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"]
     async function studyNext(text) {
         if (!gemini()) return;
         const all = linesOnScreen(LATIN), from = all.indexOf(text);
-        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g6 && !studying.has(t)).slice(0, 5);
+        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g7 && !studying.has(t)).slice(0, 5);
         if (from < 0 || !lines.length) return;
         const work = askGemini(grammarPrompt(lines.map((t) => ({ text: t })), all), 25000, `문법 ${lines.length}줄 미리 찾기`, true).catch(() => null);
         lines.forEach((t, n) => {
             const job = { batch: true };
             studying.set(t, job);
-            job.work = work.then((json) => (known.get(`en|${t}`)?.g6 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
+            job.work = work.then((json) => (known.get(`en|${t}`)?.g7 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
                 .finally(() => { if (studying.get(t) === job) studying.delete(t); });
         });
     }
@@ -12021,7 +12109,7 @@ Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"]
     }
     function enModel(hit, info) {
         const w = wordAt("en", hit.text, hit.at);
-        return { en: true, ...info, from: w.from, len: w.len, word: hit.text.slice(w.from, w.from + w.len), ko: info?.ko || "" };
+        return { en: true, ...info, from: w.from, len: w.len, word: info?.word || hit.text.slice(w.from, w.from + w.len), ko: info?.ko || "" };
     }
     const withHun = (k, info) => (k.hun ? k : { ...k, hun: info?.hun || "" });
     // 한 글자의 보통화·광둥어 읽기: AI가 알려준 것이 먼저, 없으면 사전에서 가장 흔한 것
@@ -12164,6 +12252,10 @@ Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"]
 .ivl-hanja.is-kana { width: max-content; min-width: 230px; max-width: 392px; padding-bottom: 14px; }
 .ivl-hanja [lang=en] { font-family: var(--hj-lyric, "Segoe UI"), "Segoe UI", sans-serif; }
 .ivl-hanja.is-kana .hj-main > .hj-dim { white-space: normal; }
+.ivl-hanja.is-kana:has(.is-pos) { max-width: 460px; }
+.hj-row.is-pos { align-items: baseline; gap: 8px; }
+.hj-row.is-pos .hj-label { width: auto; min-width: 62px; font-size: 14px; font-weight: 600; }
+.hj-row.is-pos .hj-read { font-size: 16px; font-weight: 500; }
 .hj-say2 { display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 0; border-radius: 7px; background: transparent; color: #fff; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .hj-say2:hover { background: rgba(255,255,255,.09); }
 .hj-say2.is-song { background: var(--hj-tile); color: var(--hj-ink); }
@@ -12234,8 +12326,11 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         return rows;
     }
     const boxes = { pick: [], hover: [] };
-    function drawBoxes(kind, root, from, len) {
-        const list = boxes[kind], rows = root?.isConnected ? rowsOf(rangesFor(root, from, len)) : [];
+    // 떨어져 있는 이어동사(turn … off)는 조각마다 상자 하나
+    const spots = (w) => (w ? w.parts || [[w.from, w.len]] : []);
+    const wordRows = (root, w) => (root?.isConnected ? spots(w).flatMap(([from, len]) => rowsOf(rangesFor(root, from, len))) : []);
+    function drawBoxes(kind, root, w) {
+        const list = boxes[kind], rows = wordRows(root, w);
         const home = rows.length ? layerFor(root) : null, o = home?.getBoundingClientRect();
         while (list.length > rows.length) list.pop().remove();
         rows.forEach((q, i) => {
@@ -12344,10 +12439,22 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
             main.append(top);
             const d = el("div", "hj-dim"), bits = [];
             if (m.ipa || m.say) { const f = document.createDocumentFragment(); if (m.ipa) f.append(el("span", "", `/${m.ipa}/`, "en"), " "); f.append(m.say || ""); bits.push(f); }
-            if (m.base) { const f = document.createDocumentFragment(); f.append(/\s/.test(m.base) ? "원래 말 " : "기본형 ", el("b", "", m.base, "en")); bits.push(f); }
+            if (m.full) { const f = document.createDocumentFragment(); f.append("= ", el("b", "", m.full, "en")); bits.push(f); }
+            if (m.base) { const f = document.createDocumentFragment(); f.append("기본형 ", el("b", "", m.base, "en")); bits.push(f); }
             bits.forEach((f, i) => { if (i) d.append(" · "); d.append(f); });
             if (bits.length) main.append(d);
-            head.append(main, buttons(m.word, ["en-us", "en"]));
+            head.append(main, buttons(m.word.replace(/ … /g, " "), ["en-us", "en"]));
+            // 품사마다 한 줄. 이 가사에서 쓰인 뜻에 색칠
+            for (const q of m.senses || []) {
+                const row = el("div", "hj-row is-pos"), reads = el("span", "hj-reads");
+                for (const x of q.items) {
+                    const c = el("span", `hj-read${x.on ? " is-used" : ""}`, x.t);
+                    if (x.on) c.title = "이 가사에서 쓰인 뜻";
+                    reads.append(c);
+                }
+                row.append(el("span", "hj-label", q.pos, "en"), reads);
+                list.append(row);
+            }
             if (m.phrase) { const f = el("div", "hj-foot"); f.append(el("b", "", m.phrase, "en"), ` · ${m.phraseKo}`); list.append(f); }
         } else if (m.kana) {
             const top = el("div");
@@ -12499,7 +12606,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
     }
     // 표시 상자를 기준으로 팝업 자리를 정함. l, r은 줄 전체의 양끝
     function anchorOf(hit) {
-        const { from, len } = pop.word, rows = hit.root.isConnected ? rowsOf(rangesFor(hit.root, from, len)) : [];
+        const rows = wordRows(hit.root, pop.word);
         if (!rows.length) return null;
         const mine = rowsOf(rangesFor(hit.root, hit.at, 1))[0], q = (mine && rows.find((k) => mine.t < k.b && mine.b > k.t)) || rows[0];
         const node = rangesFor(hit.root, hit.at, 1)[0]?.startContainer.parentElement, held = heldOf(pop);
@@ -12655,13 +12762,13 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
             if (pop) {
                 const a = anchorOf(pop.hit), b = pop.anchor;
                 const mark = pop.focus || pop.word;
-                drawBoxes("pick", pop.hit.root, mark.from, mark.len);
+                drawBoxes("pick", pop.hit.root, mark);
                 if (a && (Math.abs(a.top - b.top) > 0.4 || Math.abs(a.x - b.x) > 0.4 || Math.abs(a.bottom - b.bottom) > 0.4)) { pop.anchor = a; place(); }
             }
-            const same = hover && pop && hover.root === pop.hit.root && hover.at >= pop.word.from && hover.at < pop.word.from + pop.word.len;
+            const same = hover && pop && hover.root === pop.hit.root && partsHave(spots(pop.word), hover.at);
             if (hover?.root.closest("[data-hj-gone], [class*='paddingLine']")) hover = null; // 지나가 버린 줄
             const w = hover && !same && hover.root.isConnected ? hover.whole ? { from: 0, len: hover.text.length } : wordAt(hover.lang, hover.text, hover.at) : null;
-            drawBoxes("hover", w ? hover.root : null, w?.from, w?.len);
+            drawBoxes("hover", w ? hover.root : null, w);
         } catch (e) { console.warn(LOG, e); }
         wake();
     }
@@ -12686,7 +12793,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
-            const had = known.get(`en|${hit.text}`)?.g6;
+            const had = known.get(`en|${hit.text}`)?.g7;
             my.wait = !had;
             setModel(had);
             wake();

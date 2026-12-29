@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T20:17:23Z",
+  "updated": "2026-12-29T06:41:40Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.7.3",
-      "notes": "명령문·청유문 같은 문장 종류를 먼저 설명, 진짜 관용구만 관용구로 표시",
-      "sha256": "ADD52C4BDC6F7BF13E07948F612A92F2706526C316F1B19C294C72F8ED70EACC"
+      "version": "1.8.0",
+      "notes": "영어 단어 품사별 여러 뜻 표시, 이어동사 한 덩어리로 묶기, 헷갈리는 문법 위주 설명",
+      "sha256": "70E99D67564158ED646F21E5C56DAAEE7356AC9C894C9B41C9EE82C1C471B33F"
     },
     {
       "file": "ivLyricsHideCredits.js",
