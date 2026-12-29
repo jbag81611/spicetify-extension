@@ -1,14 +1,18 @@
 // NAME: ivLyrics AI Lyric Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바에 "AI로 조절하기" 버튼을 추가해 현재 곡의 가사 싱크를 자동으로 맞춤
-// VERSION: 1.2.0
+// VERSION: 1.3.0
 //
 // 원리
-//  1. 지금 보이는 가사의 시작 시각을 Spotify 공식 가사, LRCLIB에 올라온 같은 길이의 가사들과 줄 단위로 비교합니다.
-//     여러 가사가 같은 차이를 가리키면 그 값을 씁니다.
-//  2. 비교할 가사가 없거나 서로 말이 다르면, 곡과 길이가 같은 유튜브 영상이 떠 있을 때
-//     Gemini에게 직접 듣게 해서 맞춥니다. (ivLyrics에 등록된 Gemini 키를 그대로 사용)
+//  1. 실제 노래를 듣습니다. Spotify가 곡마다 공개하는 30초 미리듣기(같은 음원)를 받아서
+//     - Spotify의 곡 분석 자료(소리 크기·음 높이 흐름)와 맞춰 보고 그 30초가 곡의 몇 초 지점인지 찾고
+//     - Gemini에게 들려줘서 어느 가사가 몇 초에 시작하는지 받습니다.
+//     둘을 합치면 가사가 실제 노래보다 얼마나 빠르거나 늦은지 나옵니다.
+//  2. Spotify 공식 가사, LRCLIB에 올라온 같은 길이의 가사들과도 줄 단위로 비교합니다. 이 가사들도 틀릴 수 있어서
+//     귀로 들은 값에 맞는 것만 쓰고(0.1초 단위까지 정확함), 맞는 게 없으면 들은 값을 그대로 씁니다.
+//  3. 미리듣기를 못 쓰는 곡은 비교한 가사들이 서로 맞는지로 정하고, 그것도 안 되면 길이가 같은 유튜브 영상을 듣습니다.
 //  - AI로 맞춘 적 없는 곡은 처음 한 번만 자동으로 맞춥니다. 확실할 때만 바꾸고, 그 뒤로는 버튼을 눌렀을 때만 동작합니다.
+//    예전에 비교만으로 맞춘 곡도 노래를 들어 보고 한 번 더 확인합니다.
 //    (직접 싱크를 바꿔 둔 곡과 로컬 파일은 자동으로 하지 않음)
 //  - 결과는 ivLyrics의 "곡별 싱크"에만 저장됩니다. (전체 싱크는 안 건드림)
 
@@ -24,7 +28,7 @@
 
     const LOG = "[AI 가사 싱크]";
     const DONE_KEY = "ivl-ai-lyric-sync:done";
-    const TRIED_KEY = "ivl-ai-lyric-sync:tried";
+    const TRIED_KEY = "ivl-ai-lyric-sync:tried2"; // 노래를 듣는 방식으로 확인한 곡
     const MAX_SHIFT = 6000; // 이보다 많이 어긋난 건 다른 버전 가사로 보고 무시
     let job = null; // { uri, controller }
 
@@ -202,7 +206,7 @@
             base: String(get("base-url") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/$/, ""),
         };
     }
-    async function askGemini(videoId, prompt, signal) {
+    async function askGemini(media, prompt, signal) {
         const { keys, model, base } = geminiConfig();
         let last = "";
         for (const key of keys) {
@@ -211,7 +215,7 @@
                 signal,
                 headers: { "Content-Type": "application/json", "x-goog-api-key": key },
                 body: JSON.stringify({
-                    contents: [{ role: "user", parts: [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${videoId}` } }, { text: prompt }] }],
+                    contents: [{ role: "user", parts: [media, { text: prompt }] }],
                     generationConfig: { responseMimeType: "application/json" },
                 }),
             });
@@ -227,7 +231,7 @@
         if (/api key/i.test(last)) throw new Busy("ivLyrics에 넣은 Gemini API 키가 맞지 않아요.");
         if (/^5/.test(last)) throw new Busy("Gemini 서버가 바빠요. 잠시 뒤에 다시 눌러 주세요.");
         if (/^429/.test(last)) throw new Busy("Gemini 사용량을 다 썼어요. 잠시 뒤에 다시 눌러 주세요.");
-        throw new Fail("Gemini가 이 영상을 듣지 못했어요.");
+        throw new Fail("Gemini가 노래를 듣지 못했어요.");
     }
     function parseTime(v) {
         const p = String(v ?? "").trim().split(":").map(Number);
@@ -248,7 +252,7 @@ Listen to the audio only; ignore on-screen text. Skip lines you are not sure abo
 Return JSON only: {"lines":[{"i":0,"t":"MM:SS.s"}]}
 
 ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
-        const out = await askGemini(video.youtubeVideoId, prompt, signal);
+        const out = await askGemini({ file_data: { file_uri: `https://www.youtube.com/watch?v=${video.youtubeVideoId}` } }, prompt, signal);
         const diffs = (out?.lines || [])
             .map((r) => ({ v: lines[r?.i]?.t - parseTime(r?.t), w: 1 }))
             .filter((d) => Number.isFinite(d.v) && Math.abs(d.v) <= MAX_SHIFT * 2);
@@ -257,11 +261,158 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         return median(best.items.map((x) => x.v));
     }
 
+    // ---------- 미리듣기로 실제 노래 듣기 ----------
+    const RATE = 22050, HOP = 0.02;
+    function trackGid(id) {
+        let n = 0n;
+        for (const c of id) n = n * 62n + BigInt("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(c));
+        return n.toString(16).padStart(32, "0");
+    }
+    async function previewUrl(id) {
+        const url = `https://spclient.wg.spotify.com/metadata/4/track/${trackGid(id)}?market=from_token`;
+        const pick = (m) => { const f = (m?.preview || []).concat(...(m?.alternative || []).map((v) => v.preview || []))[0]; return f?.file_id || f?.fileId || ""; };
+        let file = "", why = "";
+        try { file = pick(await Promise.race([Spicetify.CosmosAsync.get(url, null, { Accept: "application/json" }), sleep(7000)])); } catch (e) { why = e?.message || String(e); }
+        if (!file) {
+            const P = Spicetify.Platform, token = P?.AuthorizationAPI?.getState?.()?.token?.accessToken || P?.Session?.accessToken;
+            const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+            if (!res.ok) throw new Error(`곡 정보 ${res.status} ${why}`);
+            file = pick(await res.json());
+        }
+        if (!/^[0-9a-f]{40}$/i.test(file)) throw new Error("이 곡은 미리듣기가 없음");
+        return `https://p.scdn.co/mp3-preview/${file}`;
+    }
+    // 앞뒤 1초 평균을 빼서 음량 차이를 없애고 오르내림만 남김
+    function flatten(env) {
+        const w = Math.round(1 / HOP), sum = new Float64Array(env.length + 1), out = new Float32Array(env.length);
+        for (let i = 0; i < env.length; i++) sum[i + 1] = sum[i] + env[i];
+        for (let i = 0; i < env.length; i++) { const a = Math.max(0, i - w), b = Math.min(env.length, i + w + 1); out[i] = env[i] - (sum[b] - sum[a]) / (b - a); }
+        return out;
+    }
+    function clipShape(x) {
+        const step = Math.round(RATE * HOP), env = new Float32Array(Math.floor(x.length / step));
+        for (let i = 0; i < env.length; i++) { let e = 0; for (let j = i * step; j < (i + 1) * step; j++) e += x[j] * x[j]; env[i] = Math.max(-45, 10 * Math.log10(e / step + 1e-9)); }
+        // 0.1초마다 12음의 세기
+        const N = 4096, notes = [];
+        const re = new Float64Array(N), im = new Float64Array(N);
+        for (let at = 0; at + N <= x.length; at += RATE / 10) {
+            for (let i = 0; i < N; i++) { re[i] = x[Math.floor(at) + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; }
+            fft(re, im);
+            const c = new Float32Array(12);
+            for (let k = Math.ceil(80 * N / RATE); k < 2000 * N / RATE; k++) c[((Math.round(12 * Math.log2(k * RATE / N / 440)) + 9) % 12 + 12) % 12] += Math.hypot(re[k], im[k]);
+            notes.push(center(c));
+        }
+        return { env: flatten(env), notes, lead: N / 2 / RATE }; // lead: 창의 가운데까지의 시간
+    }
+    function fft(re, im) {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+        for (let len = 2; len <= n; len <<= 1) {
+            const a = -2 * Math.PI / len, half = len >> 1;
+            for (let k = 0; k < half; k++) {
+                const c = Math.cos(a * k), d = Math.sin(a * k);
+                for (let i = k; i < n; i += len) { const j = i + half, r2 = re[j] * c - im[j] * d, i2 = re[j] * d + im[j] * c; re[j] = re[i] - r2; im[j] = im[i] - i2; re[i] += r2; im[i] += i2; }
+            }
+        }
+    }
+    function center(c) { // 평균 0, 크기 1
+        const m = c.reduce((a, b) => a + b, 0) / 12, out = Float32Array.from(c, (v) => v - m), len = Math.hypot(...out) || 1;
+        return out.map((v) => v / len);
+    }
+    function songShape(segments, seconds) {
+        const env = new Float32Array(Math.floor(seconds / HOP)).fill(-45), notes = [];
+        let k = 0;
+        for (let i = 0; i < env.length; i++) {
+            const t = i * HOP + HOP / 2;
+            while (k + 1 < segments.length && segments[k + 1].start <= t) k++;
+            const g = segments[k], next = segments[k + 1], up = Math.max(0.005, g.loudness_max_time), into = t - g.start;
+            const end = next ? next.loudness_start : g.loudness_end ?? g.loudness_start;
+            env[i] = Math.max(-45, into < up ? g.loudness_start + (g.loudness_max - g.loudness_start) * into / up : g.loudness_max + (end - g.loudness_max) * Math.min(1, (into - up) / Math.max(0.01, g.duration - up)));
+        }
+        k = 0;
+        for (let t = 0; t < seconds; t += 0.1) { while (k + 1 < segments.length && segments[k + 1].start <= t) k++; notes.push(center(segments[k].pitches || new Array(12).fill(0))); }
+        return { env: flatten(env), notes };
+    }
+    // 30초가 곡의 어디인지. { at: 초, score, margin }
+    function locate(clip, song) {
+        const n = clip.env.length, last = song.env.length - n;
+        const loudAt = (from) => {
+            let xy = 0, xx = 0, yy = 0;
+            for (let i = 0; i < n; i++) { const a = clip.env[i], b = song.env[from + i]; xy += a * b; xx += a * a; yy += b * b; }
+            return xy / (Math.sqrt(xx * yy) || 1);
+        };
+        const noteAt = (from) => { // from: 초
+            let sum = 0, count = 0;
+            for (let i = 0; i < clip.notes.length; i++) {
+                const row = song.notes[Math.round((from + clip.lead) * 10) + i];
+                if (!row) break;
+                for (let j = 0; j < 12; j++) sum += clip.notes[i][j] * row[j];
+                count++;
+            }
+            return count ? sum / count : 0;
+        };
+        const list = [];
+        for (let i = 0; i <= Math.max(0, last); i++) { const l = loudAt(i); list.push({ i, l, v: l }); }
+        list.forEach((q) => { if (q.l > 0.05) q.v += noteAt(q.i * HOP); });
+        const best = list.reduce((a, q) => (q.v > a.v ? q : a), list[0]);
+        const rival = list.reduce((a, q) => (Math.abs(q.i - best.i) > 1 / HOP && q.v > a ? q.v : a), -2);
+        // 소리 크기만으로 한 칸(0.02초)보다 잘게 다듬음
+        let top = best.i;
+        for (let i = Math.max(1, best.i - 8); i <= Math.min(list.length - 2, best.i + 8); i++) if (list[i].l > list[top].l) top = i;
+        const [p, q, z] = [list[top - 1]?.l, list[top].l, list[top + 1]?.l], bend = p - 2 * q + z;
+        return { at: (top + (bend < 0 ? (p - z) / 2 / bend : 0)) * HOP, loud: list[top].l, score: best.v, margin: best.v - rival };
+    }
+    const base64 = (bytes) => { let t = ""; for (let i = 0; i < bytes.length; i += 32768) t += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(t); };
+    async function hearClip(track, signal) {
+        if (!track.id || !geminiConfig().keys.length) return null;
+        const [mp3, data] = await Promise.all([
+            previewUrl(track.id).then((u) => fetch(u, { signal })).then((res) => { if (!res.ok) throw new Error(`미리듣기 ${res.status}`); return res.arrayBuffer(); }),
+            Promise.race([Spicetify.getAudioData(track.uri), sleep(12000)]),
+        ]);
+        const segments = data?.segments;
+        if (!(segments?.length > 20)) throw new Error("Spotify 곡 분석 자료가 없음");
+        const sent = base64(new Uint8Array(mp3));
+        const sound = await new OfflineAudioContext(1, RATE, RATE).decodeAudioData(mp3);
+        const spot = locate(clipShape(sound.getChannelData(0)), songShape(segments, Math.max(track.duration / 1000, data.track?.duration || 0)));
+        const where = `미리듣기 = 곡의 ${spot.at.toFixed(2)}초부터 (일치 ${spot.score.toFixed(2)}, 다른 곳보다 +${spot.margin.toFixed(2)})`;
+        if (spot.score < 0.6 || spot.margin < 0.08) throw new Error(`위치가 확실하지 않음: ${where}`);
+        const near = track.lines.map((l, i) => ({ ...l, i })).filter((l) => l.t / 1000 > spot.at - 9 && l.t / 1000 < spot.at + sound.duration + 7);
+        if (near.length < 2) throw new Error(`이 부분에는 가사가 없음: ${where}`);
+        const prompt = `This is a ${Math.round(sound.duration)}-second excerpt of the song "${track.title}" by ${track.artist}.
+Below are lyric lines around this part, in singing order. Not all of them are in the excerpt.
+Listen to the singing voice only. For each line whose FIRST syllable you clearly hear being sung in this excerpt, give the exact moment that syllable starts, in seconds from the start of the excerpt with two decimals.
+Do not space the times evenly and do not guess: skip a line if its beginning is cut off or unclear. The first listed line is not necessarily at 0.
+Return JSON only: {"lines":[{"i":0,"t":3.42}]}
+
+${near.map((l, n) => `${n}\t${l.text}`).join("\n")}`;
+        const diffs = [];
+        let best = null;
+        // 들은 값이 고르지 않으면 한 번 더 들음
+        for (let turn = 0; turn < 2; turn++) {
+            const out = await askGemini({ inline_data: { mime_type: "audio/mpeg", data: sent } }, prompt, signal);
+            for (const row of out?.lines || []) {
+                const line = near[row?.i], t = typeof row?.t === "string" && row.t.includes(":") ? parseTime(row.t) / 1000 : Number(row?.t);
+                if (line && t > 0.3 && t < sound.duration) diffs.push({ v: line.t - (spot.at + t) * 1000, w: 1, i: line.i });
+            }
+            best = diffs.length ? densest(diffs, 700) : null;
+            const mid = best && median(best.items.map((x) => x.v));
+            if (best && new Set(best.items.map((x) => x.i)).size >= 3 && best.items.length >= diffs.length * 0.6 && median(best.items.map((x) => Math.abs(x.v - mid))) <= 150) break;
+        }
+        const lines = best ? new Set(best.items.map((x) => x.i)).size : 0;
+        const note = `${where} / 줄별 차이(ms) ${diffs.map((d) => Math.round(d.v)).join(" ") || "없음"}`;
+        if (lines < 2 || best.items.length < diffs.length * 0.5) throw new Error(`들은 값이 고르지 않음: ${note}`);
+        const v = median(best.items.map((x) => x.v));
+        if (Math.abs(v) > MAX_SHIFT) throw new Error(`너무 많이 달라서 무시함: ${note}`);
+        return { v, sure: lines >= 3 && median(diffs.map((x) => Math.abs(x.v - v))) <= 250, note };
+    }
+
     // ---------- 조절 ----------
     async function findOffset(track, signal) {
+        let real = null, broke = null;
         const [official, community] = await Promise.all([
             track.id && !/^spotify/i.test(track.provider) ? fetchSpotifyLines(track.id).catch(() => []) : [],
             fetchLrclib(track, signal),
+            hearClip(track, signal).then((v) => { real = v; }, (e) => { if (signal.aborted) throw e; broke = e; }),
         ]);
         const votes = [];
         if (official.length >= 4) votes.push({ ref: official, w: 2, from: "Spotify" });
@@ -272,12 +423,20 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         }).filter(Boolean);
         // 지금 가사가 Spotify 공식이면 "그대로"에도 한 표
         if (/^spotify/i.test(track.provider)) results.push({ v: 0, w: 1.5, exact: true, from: "현재" });
-        console.log(LOG, "비교 결과", results.map((r) => `${r.from} ${Math.round(r.v)}ms`).join(", ") || "없음");
+        record(`${track.title} / 지금 가사: ${track.provider || "?"} / 비교: ${results.map((r) => `${r.from} ${Math.round(r.v)}${r.exact ? "" : "(대강)"}`).join(", ") || "없음"}`);
+        if (real || broke) record(real ? `노래 듣기: ${Math.round(real.v)}ms${real.sure ? "" : " (불확실)"} / ${real.note}` : `노래 듣기 못 함: ${broke?.message || broke}`);
+        if (real) {
+            // 귀로 들은 값 근처에 모인 비교 결과가 있으면 그쪽이 더 고름
+            const near = densest([...results, { v: 0, w: 1, exact: true, from: "현재" }].filter((r) => r.exact && Math.abs(r.v - real.v) <= 350), 120);
+            if (near) return { offset: median(near.items.map((x) => x.v)), how: `노래를 듣고 ${near.items.some((x) => x.from === "Spotify") ? "Spotify 공식 가사" : near.items.some((x) => x.from === "현재") ? "지금 가사" : `가사 ${near.items.length}개`}로 확인` };
+            if (real.sure) return { offset: real.v, how: "노래를 직접 들음" };
+        }
         const best = results.length ? densest(results, 220) : null;
         const total = results.reduce((a, r) => a + r.w, 0);
         const agreed = best && best.weight >= 2 && best.weight >= total * 0.4;
-        if (agreed) return { offset: median(best.items.flatMap((x) => (x.w >= 1.5 ? [x.v, x.v] : [x.v]))), how: best.items.some((x) => x.from === "Spotify") ? "Spotify 공식 가사와 비교" : `가사 ${best.items.length}개와 비교` };
+        if (agreed) return { offset: median(best.items.flatMap((x) => (x.w >= 1.5 ? [x.v, x.v] : [x.v]))), how: best.items.some((x) => x.from === "Spotify") ? "Spotify 공식 가사와 비교" : `가사 ${best.items.length}개와 비교`, retry: broke instanceof Busy };
 
+        if (broke instanceof Busy) throw broke;
         const heard = await listen(track, signal);
         if (heard != null) {
             // 귀로 들은 값은 0.5초쯤 흔들리므로, 근처에 비교 결과가 있으면 그쪽이 더 정확함
@@ -300,14 +459,16 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         const mine = job;
         refresh();
         try {
-            const { offset, how, unsure } = await findOffset(track, controller.signal);
+            const { offset, how, unsure, retry } = await findOffset(track, controller.signal);
             if (controller.signal.aborted) throw new Error("aborted");
             if (auto && unsure) throw new Fail(`확실하지 않아서 그대로 둠 (${Math.round(offset)}ms, ${how})`);
             const value = Math.round(offset / 10) * 10 || 0;
             const before = Number(await store.getOffset?.(track.uri)) || 0;
             store.queueOffset(track.uri, value);
             markDone(track.uri, value);
-            markTried(track.uri);
+            // 사용량 초과 등으로 노래를 못 들었으면 다음에 다시 확인
+            if (retry) { later.add(track.uri); pauseUntil = Date.now() + 10 * 60000; }
+            else markTried(track.uri);
             record(`${auto ? "자동으로 " : ""}맞춤: ${track.title} / ${before} → ${value}ms (${how})`);
             if (auto && Math.abs(before - value) < 20) return;
             if (Math.abs(before - value) < 20) return toast("success", `이미 잘 맞는 싱크예요. (${how})`);
@@ -335,7 +496,7 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
     const later = new Set(); // 이번 실행 동안은 다시 안 함
     let pauseUntil = 0;
     let heard = { uri: "", seconds: 0 };
-    const finished = (uri) => later.has(uri) || uri in readDone() || uri in readTried() || !uri.startsWith("spotify:track:");
+    const finished = (uri) => later.has(uri) || uri in readTried() || !uri.startsWith("spotify:track:");
     async function autoTick() {
         const uri = Spicetify.Player.data?.item?.uri || "";
         if (heard.uri !== uri) heard = { uri, seconds: 0 };
@@ -345,7 +506,8 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         heard.seconds++;
         if (heard.seconds < 6) return; // 넘기면서 듣는 곡은 건너뜀
         if (finished(uri)) { later.add(uri); return; }
-        if (Number(await window.TrackSyncDB.getOffset?.(uri))) { later.add(uri); return; } // 직접 맞춰 둔 곡
+        const set = Number(await window.TrackSyncDB.getOffset?.(uri)) || 0;
+        if (set !== (readDone()[uri] || 0)) { later.add(uri); return; } // 직접 맞춰 둔 곡
         if (!job && Spicetify.Player.data?.item?.uri === uri) await run({ auto: true });
     }
     setInterval(() => { autoTick().catch((e) => console.warn(LOG, e)); }, 1000);
@@ -398,5 +560,5 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
         setTimeout(refresh, 50);
     });
 
-    window.__ivlAiLyricSync = { run, autoTick, settled, compare, parseLrc, densest, findOffset, readTrack };
+    window.__ivlAiLyricSync = { run, autoTick, settled, compare, parseLrc, densest, findOffset, readTrack, clipShape, songShape, locate, trackGid, hearClip };
 })();

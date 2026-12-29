@@ -40,7 +40,7 @@
   },
   "ivLyricsAiLyricSync.js": {
     "name": "AI 가사 싱크",
-    "notes": "AI로 맞춘 적 없는 곡은 처음 한 번 가사 싱크를 자동으로 맞춤"
+    "notes": "AI가 실제 노래(미리듣기)를 듣고 가사 싱크를 맞춤, 예전에 맞춘 곡도 다시 확인"
   },
   "ivLyricsAiVideoSync.js": {
     "name": "AI 영상 싱크",
@@ -52,7 +52,7 @@
   },
   "ivLyricsDeviceDelay.js": {
     "name": "기기별 싱크",
-    "notes": "배운 스피커 지연이 어쩌다 튀는 값 하나로 풀리지 않게 고침"
+    "notes": "스피커에 지금 재생 위치를 직접 물어봐서 자동으로 맞춤, 버튼은 \"자동\"으로 표시"
   },
   "ivLyricsHanja.js": {
     "name": "한자 정보",

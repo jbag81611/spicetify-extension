@@ -1,14 +1,16 @@
 // NAME: ivLyrics Device Delay
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커마다 다른 소리 지연을 기기별로 기억해서, 재생 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈
-// VERSION: 1.2.1
+// VERSION: 1.3.0
 //
 // 원리
 //  - ivLyrics의 "전체 싱크"(모든 곡에 더해지는 값)를 기기마다 따로 저장해 두고, 기기가 바뀔 때 그 기기 값으로 바꿔 끼웁니다.
 //    곡별 싱크·AI로 맞춘 값은 그대로 두고 그 위에 더해지므로 다시 맞출 필요가 없습니다. 영상 배경(입모양)에도 같이 적용됩니다.
-//  - 하단 가사 싱크 바의 스피커 버튼을 누르면 지금 기기의 지연을 맞출 수 있습니다. 기기마다 한 번만 하면 됩니다.
-//  - Wi-Fi 스피커는 곡이 시작될 때 위치를 한 번만 알려줘서, 실제 소리가 그보다 늦으면 멈췄다 재생할 때까지 계속 어긋납니다.
-//    멈추는 순간 예상 위치와 스피커가 알려준 위치를 비교해 그 차이를 배우고(비슷한 값이 두 번 이상 나와야 씀), 다음 곡부터 자동으로 빼 줍니다.
+//  - Wi-Fi 스피커는 곡이 시작될 때 위치를 한 번만 알려주는데, 실제 소리가 곡마다 0~2초씩 달라서 그대로 두면 계속 어긋납니다.
+//    그래서 가사를 보는 동안 스피커에 소리에 영향이 없는 명령(반복 설정을 지금과 똑같이 다시 보내기)을 보내, 지금 정확히 어디를
+//    재생 중인지 다시 알려주게 합니다. 곡 시작 뒤 2·5·10초, 그 뒤 1분마다 확인하고 그 값에 맞춥니다.
+//  - 스피커가 답하지 않는 기기에서만 예전 방식(멈출 때 잰 차이를 배워 쓰기)을 씁니다.
+//  - 손댈 일은 없지만, 그래도 어긋나면 하단 바의 스피커 버튼에서 직접 더하거나 뺄 수 있습니다.
 //  - ivLyrics 설정에서 전체 싱크를 직접 바꿔도 지금 기기의 값으로 기억합니다.
 
 (function ivLyricsDeviceDelay() {
@@ -57,19 +59,122 @@
         else {
             const span = at - anchor.at, early = anchor.base + span - base; // 스피커 시계끼리 비교하므로 통신 지연은 안 섞임
             kind = anchor.kind;
-            if (span > 3000 && Math.abs(early) < 5000 && kind !== "join") {
-                record(`스피커 위치 확인: ${kind} 뒤 ${(span / 1000).toFixed(1)}초, 예상 ${((base + early) / 1000).toFixed(2)}초 / 실제 ${(base / 1000).toFixed(2)}초 → ${early}ms 앞서 있었음 (빼고 있던 값 ${lag}ms)`);
+            const asked = probe.waiting > 0 && Date.now() - probe.waiting < WAIT_MS + 400;
+            if (span > 3000 && Math.abs(early) < 5000 && kind !== "join" && !asked) {
                 const mine = learned[dev.key] ||= {};
                 mine[kind] = [...(mine[kind] || []), early].slice(-5);
                 try { localStorage.setItem(LAG_KEY, JSON.stringify(learned)); } catch (e) { /* 무시 */ }
             }
-            if (playing) kind = Math.abs(early) > 1500 ? "seek" : "report"; // report: 듣는 중에 새로 알려준 정확한 위치
+            // report: 듣는 중에 새로 알려준 정확한 위치. 많이 다르면 사용자가 옮긴 것으로 보되, 물어본 직후면 늦게 시작한 만큼으로 봄
+            if (playing) kind = Math.abs(early) > (asked ? 5000 : 1500) ? "seek" : "report";
         }
-        anchor = { id, base, at, kind, playing, key: dev.key };
+        const from = anchor;
+        anchor = { id, base, at, kind, playing, key: dev.key, length };
+        heard(from);
+    }
+
+    // ---------- 스피커에 지금 위치 물어보기 ----------
+    // 스피커가 알려준 위치(재생 시작 시각으로 바꾼 값 = 위치 - 시각)를 모아 둠. 통신이 늦으면 실제보다 뒤로만 밀리므로 가장 앞선 값이 진짜에 가까움
+    const WAIT_MS = 1800, ASK_AT = [2000, 3000, 5000], ASK_EVERY = 60000;
+    const ASK_KEY = "ivl-device-delay:ask"; // 기기 → { way: 통하는 방법 번호, off: 이때까지 안 물어봄 }
+    let askInfo;
+    try { askInfo = JSON.parse(localStorage.getItem(ASK_KEY)) || {}; } catch (e) { askInfo = {}; }
+    const saveAsk = () => { try { localStorage.setItem(ASK_KEY, JSON.stringify(askInfo)); } catch (e) { /* 무시 */ } };
+    const probe = { samples: [], nextAt: 0, count: 0, waiting: 0, misses: 0, shown: "", lastAt: 0 };
+    function heard(from) {
+        if (anchor.kind !== "report") {
+            // 새로 시작하거나 옮기거나 멈춘 뒤에는 처음부터 다시 셈. 멈췄다 재생한 위치는 정확함
+            probe.samples = anchor.kind === "resume" ? [anchor.base - anchor.at] : [];
+            probe.count = 0;
+            probe.waiting = 0;
+            probe.nextAt = anchor.playing ? Date.now() + ASK_AT[0] : 0;
+            return;
+        }
+        const v = anchor.base - anchor.at;
+        let list = [...probe.samples, v].slice(-3);
+        // 두 번 연달아 같은 만큼 뒤로 갔으면 중간에 소리가 끊긴 것이므로 옛 값을 버림
+        if (list.length === 3 && Math.abs(list[1] - list[2]) < 60 && list[0] - list[2] > 150) list = list.slice(1);
+        probe.samples = list;
+        probe.lastAt = Date.now();
+        if (probe.waiting) {
+            probe.waiting = 0;
+            probe.misses = 0;
+            const info = askInfo[anchor.key] ||= {};
+            if (info.ok !== info.way || info.ok === undefined) { info.way ||= 0; info.ok = info.way; saveAsk(); record(`${anchor.key.slice(8)}: "${WAYS[info.way][0]}" 방법으로 위치 확인됨`); }
+        }
+        if (from && from.kind !== "report") record(`스피커 위치 확인: ${from.kind} 뒤 ${((anchor.at - from.at) / 1000).toFixed(1)}초 → 화면이 ${from.base - from.at - Math.max(...list)}ms 앞서 있었음 (바로잡음)`);
+    }
+    const token = () => Spicetify.Platform.AuthorizationAPI?.getState?.()?.token?.accessToken || Spicetify.Platform.Session?.accessToken || "";
+    function realId() {
+        let id = "";
+        try { id = JSON.parse(localStorage.getItem("connectKeeper:ids"))?.[now.name] || ""; } catch (e) { /* 없음 */ }
+        if (!id || !token()) throw new Error("스피커의 서버 ID를 모름");
+        return id;
+    }
+    const SP = "https://spclient.wg.spotify.com/connect-state/v1";
+    async function direct(what) {
+        const id = realId();
+        const command_id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+        const res = await fetch(`${SP}/player/command/from/${id}/to/${id}`, {
+            method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ command: { ...what, logging_params: { command_id } } }),
+        });
+        if (!res.ok) throw new Error(String(res.status));
+    }
+    // 모두 지금 설정과 똑같은 값을 다시 보내므로 재생은 그대로임
+    const repeatNow = () => { const v = Number(Spicetify.Platform.PlayerAPI._state?.repeat ?? Spicetify.Player.getRepeat?.()); if (![0, 1, 2].includes(v)) throw new Error("반복 설정을 모름"); return v; };
+    const WAYS = [
+        ["옵션", () => { const v = repeatNow(); return direct({ endpoint: "set_options", repeating_context: v > 0, repeating_track: v === 2 }); }],
+        ["반복", () => direct({ endpoint: "set_repeating_context", value: repeatNow() > 0 })],
+        ["앱", () => Spicetify.Platform.PlayerAPI.setRepeat(repeatNow())],
+        ["볼륨", async () => {
+            const v = Number(Spicetify.Platform.ConnectAPI.state?.activeDevice?.volume), id = realId();
+            if (!(v >= 0)) throw new Error("볼륨을 모름");
+            const res = await fetch(`${SP}/connect/volume/from/${id}/to/${id}`, { method: "PUT", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ volume: Math.round(v <= 1 ? v * 65535 : v) }) });
+            if (!res.ok) throw new Error(String(res.status));
+        }],
+    ];
+    const watching = () => !!document.querySelector(".lyrics-lyricsContainer-LyricsContainer");
+    function ask() {
+        if (anchor?.length && anchor.base + Date.now() - anchor.at > anchor.length - 3000) return; // 곡이 끝나 감
+        if (!anchor?.playing || anchor.key !== now?.key || anchor.kind === "join" && !probe.nextAt) return;
+        const info = askInfo[now.key] ||= {};
+        info.way ||= 0;
+        if (probe.waiting) {
+            if (Date.now() - probe.waiting < WAIT_MS) return;
+            // 답이 없음: 두 번(통하던 방법이면 다섯 번) 연달아 없으면 다음 방법으로, 다 안 되면 하루 쉼
+            probe.waiting = 0;
+            if (++probe.misses >= (info.ok === info.way ? 5 : 2)) {
+                probe.misses = 0;
+                const failed = WAYS[info.way][0];
+                delete info.ok;
+                info.way++;
+                if (info.way >= WAYS.length) { info.way = 0; info.off = Date.now() + 86400000; }
+                saveAsk();
+                record(`${now.name}: "${failed}" 방법에 답이 없음${info.off > Date.now() ? " → 하루 동안 예전 방식 사용" : ""}`);
+            }
+            probe.nextAt = Date.now() + 500;
+        }
+        if (info.off > Date.now() || !probe.nextAt || Date.now() < probe.nextAt || !watching()) return;
+        probe.waiting = Date.now();
+        probe.nextAt = Date.now() + (ASK_AT[++probe.count] || ASK_EVERY);
+        Promise.resolve().then(WAYS[info.way][1]).catch((e) => {
+            const why = `${WAYS[info.way]?.[0]} ${e?.message || e}`;
+            if (probe.shown !== why) { probe.shown = why; record(`위치를 물어보지 못함: ${why}`); }
+            if (probe.waiting) { probe.waiting = 1; probe.misses = 9; } // 바로 다음 방법으로
+        });
+    }
+    // 스피커가 가장 정확히 알려준 위치와 지금 화면 위치의 차이(ms, 양수면 화면이 늦음)
+    function measured() {
+        if (!probe.samples.length || !anchor?.playing) return null;
+        const v = Math.max(...probe.samples) - (anchor.base - anchor.at);
+        return v >= 40 && v <= 3000 ? Math.round(v / 10) * 10 : 0;
     }
     // 배운 차이를 지금 곡에 적용. 새로 정확한 위치를 받으면 되돌림
     function applyLag() {
-        const want = anchor && now && anchor.key === now.key ? lagFor(now.key, anchor.kind) : 0;
+        const mine = anchor && now && anchor.key === now.key;
+        // 스피커에게 직접 확인할 수 있으면 그 값만 씀. 배운 값은 곡마다 많이 달라서 확인이 안 되는 기기에서만 씀
+        const want = mine ? measured() ?? (askInfo[now.key]?.off > Date.now() ? lagFor(now.key, anchor.kind) : 0) : 0;
         if (want === lag || !now || !ready()) return;
         lag = want;
         writeGlobal((offsets[now.key] || 0) + lag);
@@ -166,6 +271,7 @@
 .ivl-dd-btn{order:7;flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:28px;margin-left:4px;padding:0 10px;border:0;border-radius:999px;font:inherit;font-size:11px;font-weight:700;line-height:1;
  white-space:nowrap;font-variant-numeric:tabular-nums;cursor:pointer;color:var(--spice-text,#fff);background:rgba(var(--spice-rgb-text),.12);transition:background .15s ease}
 .ivl-dd-btn:hover,.ivl-dd-btn[aria-expanded="true"]{background:rgba(var(--spice-rgb-text),.2)}
+.ivl-dd-btn[hidden]{display:none}
 .ivl-dd-btn svg{width:14px;height:14px;flex:none}
 .lyrics-track-sync-pill.is-video-mode .ivl-dd-btn{display:none}
 .ivl-dd-pop{position:fixed;z-index:2147483000;box-sizing:border-box;width:300px;padding:16px;border-radius:16px;color:#fff;background:rgba(24,24,24,.94);border:1px solid rgba(255,255,255,.12);
@@ -195,8 +301,8 @@
         el.className = "ivl-dd-pop";
         el.setAttribute("role", "dialog");
         el.setAttribute("aria-label", "기기별 싱크");
-        el.innerHTML = `<b></b><p>노래를 들으면서 맞을 때까지 누르세요. 이 기기에서만 쓰는 값이고, 모든 곡과 영상에 적용돼요.</p><div class="v"></div>
-<div class="r"><button type="button" data-d="-1">가사가 빨라요</button><button type="button" data-d="1">가사가 늦어요</button></div><button type="button" class="z">0으로 되돌리기</button>`;
+        el.innerHTML = `<b></b><p class="s"></p><p class="m"></p><div class="v"></div>
+<div class="r"><button type="button" data-d="-1">가사가 빨라요</button><button type="button" data-d="1">가사가 늦어요</button></div><button type="button" class="z">직접 맞춘 값 지우기</button>`;
         el.addEventListener("click", (e) => {
             const b = e.target.closest("button");
             if (!b) return;
@@ -221,7 +327,11 @@
                 btn.addEventListener("click", (e) => { e.stopPropagation(); btn.blur(); if (pop) closePop(); else openPop(btn); });
                 pill.appendChild(btn);
             }
-            const label = now ? text(offsets[now.key] || 0) : "";
+            const mine = (now && offsets[now.key]) || 0;
+            const label = `자동${mine ? ` ${text(mine)}` : ""}`;
+            // 컴퓨터로 들을 때는 맞출 게 없으므로 숨김
+            const hide = !now || (now.key === "pc" && !mine && !pop);
+            if (btn.hidden !== hide) btn.hidden = hide;
             const span = btn.querySelector("span");
             if (span.textContent !== label) span.textContent = label;
             const title = now ? `${now.name}로 들을 때의 싱크` : "";
@@ -237,6 +347,11 @@
         if (pop.el.parentNode !== host) host.appendChild(pop.el);
         const set = (sel, value) => { const n = pop.el.querySelector(sel); if (n.textContent !== value) n.textContent = value; };
         set("b", `${now.name}로 들을 때`);
+        const speaker = now.key.startsWith("connect:"), off = askInfo[now.key]?.off > Date.now();
+        const ago = Math.round((Date.now() - probe.lastAt) / 1000);
+        set(".s", !speaker ? "이 기기는 위치를 물어볼 필요가 없어요." : off ? "이 스피커는 위치를 알려주지 않아서, 전에 잰 값으로 맞추고 있어요."
+            : probe.samples.length && probe.lastAt ? `스피커가 지금 재생하는 위치를 확인해서 자동으로 맞추고 있어요. (${ago < 60 ? `${ago}초` : `${Math.round(ago / 60)}분`} 전 확인)` : "스피커 위치를 확인하는 중이에요.");
+        set(".m", "따로 할 일은 없어요. 그래도 어긋날 때만 아래에서 맞추세요. 이 기기에서만 쓰여요.");
         set(".v", text(offsets[now.key] || 0));
         const box = btn.getBoundingClientRect();
         pop.el.style.left = `${Math.max(12, Math.min(innerWidth - 312, box.right - 300))}px`;
@@ -244,7 +359,7 @@
     }
 
     setInterval(sync, 400);
-    setInterval(() => { try { watchSpeaker(); applyLag(); } catch (e) { console.warn(LOG, e); } }, 150);
+    setInterval(() => { try { watchSpeaker(); ask(); applyLag(); } catch (e) { console.warn(LOG, e); } }, 150);
     sync();
-    window.__ivlDeviceDelay = { sync, nudge, setOffset, device, offsets, learned, getLag: () => ({ lag, anchor }) };
+    window.__ivlDeviceDelay = { sync, nudge, setOffset, device, offsets, learned, getLag: () => ({ lag, anchor, probe, askInfo }) };
 })();
