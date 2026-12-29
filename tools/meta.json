@@ -1,7 +1,7 @@
 {
   "connectKeeper.js": {
     "name": "스피커 끊김 방지",
-    "notes": "스피커에서 자동재생으로 넘어갈 때 녹색 바와 재생 시간이 안 끊기고 이어져 보이게 함"
+    "notes": "[중요] 다음 곡으로 넘어갈 때 스피커 소리가 커지던 문제 수정, 커지면 바로 내리는 안전장치 추가"
   },
   "extUpdater.js": {
     "name": "확장 업데이트",
@@ -29,7 +29,7 @@
   },
   "localcast.js": {
     "name": "LocalCast",
-    "notes": "Spotify를 껐다 켠 뒤 PC 볼륨이 스피커 볼륨으로 바뀌던 문제 고침"
+    "notes": "[중요] 다음 곡으로 넘어갈 때 스피커 볼륨이 50%로 올라가던 문제 수정"
   },
   "packages": {
     "localcast": {
@@ -40,7 +40,7 @@
   },
   "ivLyricsAiLyricSync.js": {
     "name": "AI 가사 싱크",
-    "notes": "AI가 실제 노래(미리듣기)를 듣고 가사 싱크를 맞춤, 예전에 맞춘 곡도 다시 확인"
+    "notes": "실제 노래(미리듣기)를 못 불러오던 문제 수정"
   },
   "ivLyricsAiVideoSync.js": {
     "name": "AI 영상 싱크",
@@ -52,7 +52,7 @@
   },
   "ivLyricsDeviceDelay.js": {
     "name": "기기별 싱크",
-    "notes": "스피커에 지금 재생 위치를 직접 물어봐서 자동으로 맞춤, 버튼은 \"자동\"으로 표시"
+    "notes": "스피커에 위치를 물을 때 볼륨 명령은 쓰지 않게 함"
   },
   "ivLyricsHanja.js": {
     "name": "한자 정보",

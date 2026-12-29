@@ -1,7 +1,7 @@
 // NAME: ivLyrics AI Lyric Sync
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 하단 싱크 바에 "AI로 조절하기" 버튼을 추가해 현재 곡의 가사 싱크를 자동으로 맞춤
-// VERSION: 1.3.0
+// VERSION: 1.3.1
 //
 // 원리
 //  1. 실제 노래를 듣습니다. Spotify가 곡마다 공개하는 30초 미리듣기(같은 음원)를 받아서
@@ -28,7 +28,7 @@
 
     const LOG = "[AI 가사 싱크]";
     const DONE_KEY = "ivl-ai-lyric-sync:done";
-    const TRIED_KEY = "ivl-ai-lyric-sync:tried2"; // 노래를 듣는 방식으로 확인한 곡
+    const TRIED_KEY = "ivl-ai-lyric-sync:tried3"; // 노래를 듣는 방식으로 확인한 곡
     const MAX_SHIFT = 6000; // 이보다 많이 어긋난 건 다른 버전 가사로 보고 무시
     let job = null; // { uri, controller }
 
@@ -277,10 +277,31 @@ ${lines.map((l, i) => `${i}\t${l.text}`).join("\n")}`;
             const P = Spicetify.Platform, token = P?.AuthorizationAPI?.getState?.()?.token?.accessToken || P?.Session?.accessToken;
             const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
             if (!res.ok) throw new Error(`곡 정보 ${res.status} ${why}`);
-            file = pick(await res.json());
+            const raw = new Uint8Array(await res.arrayBuffer());
+            if (raw[0] === 123) file = pick(JSON.parse(new TextDecoder().decode(raw)));
+            else file = previewIn(raw);
         }
         if (!/^[0-9a-f]{40}$/i.test(file)) throw new Error("이 곡은 미리듣기가 없음");
         return `https://p.scdn.co/mp3-preview/${file}`;
+    }
+    // 곡 정보가 JSON이 아니라 protobuf로 올 때: 15번 칸(미리듣기) 안의 1번 칸이 파일 ID. 13번 칸은 같은 곡의 다른 등록본
+    function fields(b) {
+        const out = [];
+        let i = 0;
+        const num = () => { let v = 0, k = 1, c; do { c = b[i++]; v += (c & 127) * k; k *= 128; } while (c & 128 && i < b.length); return v; };
+        while (i < b.length) {
+            const tag = num(), type = tag % 8, no = Math.floor(tag / 8);
+            if (type === 0) num(); else if (type === 1) i += 8; else if (type === 5) i += 4;
+            else if (type === 2) { const n = num(); out.push([no, b.subarray(i, i + n)]); i += n; }
+            else break;
+        }
+        return out;
+    }
+    function previewIn(b) {
+        const all = fields(b);
+        for (const [no, v] of all) if (no === 15) { const id = fields(v).find(([n, x]) => n === 1 && x.length === 20); if (id) return [...id[1]].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+        for (const [no, v] of all) if (no === 13) { const id = previewIn(v); if (id) return id; }
+        return "";
     }
     // 앞뒤 1초 평균을 빼서 음량 차이를 없애고 오르내림만 남김
     function flatten(env) {

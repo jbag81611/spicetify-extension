@@ -1,7 +1,7 @@
 // NAME: Connect Keeper
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커(Spotify Connect)에서 자동재생 곡으로 넘어갈 때 화면 연결이 풀리는 문제를 스피커 소리는 그대로 둔 채 바로잡음
-// VERSION: 2.2.1
+// VERSION: 2.3.0
 //
 // 왜 풀리나 (2026-12-28 실제 Aura Studio 5로 확인)
 //  - 검색한 곡이나 재생목록 마지막 곡이 끝나고 첫 자동재생 곡으로 넘어가면, 스피커가 곡을 시작한 시각을 4시간쯤 틀리게 보고함.
@@ -79,12 +79,45 @@
         };
     }
     function startHold(sure) {
-        if (!hold) hold = { at: Date.now(), sure: false, volume: lastVolume };
+        if (!hold) {
+            hold = { at: Date.now(), sure: false, volume: volumeBefore() };
+            guardLoud(hold.volume);
+            // 볼륨 소식은 기기 소식보다 조금 먼저 와서 PC 볼륨이 이미 화면에 나갔을 수 있음 → 스피커 볼륨으로 되돌려 보여줌
+            const g = gates.볼륨;
+            if (g?.shown && hold.volume !== null && Math.abs((g.shown.volume ?? 0) - hold.volume) > 0.004) g.send({ ...g.shown, volume: hold.volume });
+        }
         if (sure) hold.sure = true;
     }
     // 붙잡는 동안 PC가 재생 기기라서, 이때 나온 명령은 PC로 감 (LocalCast가 PC 볼륨을 스피커 볼륨으로 바꿔 버린 적 있음).
     // 볼륨 값은 스피커 것으로 보이게 하고, 명령은 스피커가 돌아온 뒤에 실행함
-    let lastVolume = null;
+    // 스피커 볼륨 기록. 넘어가기 직전 0.6초 안의 값은 PC 볼륨이 섞였을 수 있어서 그 전 값을 씀
+    const volumes = []; // [{ at, v }] 바뀔 때마다 하나
+    function noteVolume(v) {
+        if (volumes.length && volumes[volumes.length - 1].v === v) return;
+        volumes.push({ at: Date.now(), v });
+        if (volumes.length > 30) volumes.shift();
+    }
+    const volumeBefore = () => (volumes.filter((x) => x.at < Date.now() - 600).pop() || volumes[0])?.v ?? null;
+    // 볼륨을 직접 만졌는지: 볼륨 바·음소거·단축키
+    let touchedAt = 0;
+    const byHand = () => Date.now() - touchedAt < 2500;
+    const onVolume = (e) => {
+        const key = e.type === "keydown" && ((e.ctrlKey || e.metaKey) && /^Arrow(Up|Down)$/.test(e.key) || /^Audio(Volume|Mute)/.test(e.key || ""));
+        if (key || e.target?.closest?.('[class*="volume" i], [data-testid*="volume" i], [aria-label*="볼륨"], [aria-label*="음소거"], [aria-label*="volume" i]')) touchedAt = Date.now();
+    };
+    for (const type of ["pointerdown", "pointerup", "wheel", "keydown"]) globalThis.document?.addEventListener(type, onVolume, { capture: true, passive: true });
+    globalThis.document?.addEventListener("pointermove", (e) => { if (e.buttons) onVolume(e); }, { capture: true, passive: true });
+    // 마지막 안전장치: 곡이 바뀐 뒤 6초 동안, 만지지 않았는데 스피커 소리가 커지면 곡 바뀌기 전 볼륨으로 바로 내림
+    let setVolumeNow = null, loud = null; // { v: 원래 볼륨, until, sent }
+    function guardLoud(v) { if (typeof v === "number") loud = { v: loud && Date.now() < loud.until ? Math.min(v, loud.v) : v, until: Date.now() + 6000, sent: 0 }; }
+    function watchLoud(v) {
+        if (!loud || hold || Date.now() > loud.until) return;
+        if (byHand()) { loud = null; return; }
+        if (v <= loud.v + 0.05 || Date.now() - loud.sent < 350 || !setVolumeNow) return;
+        loud.sent = Date.now();
+        record(`곡이 바뀐 뒤 스피커 볼륨이 ${Math.round(v * 100)}%로 커짐 → ${Math.round(loud.v * 100)}%로 내림`);
+        Promise.resolve(setVolumeNow(loud.v)).catch(() => {});
+    }
     let seekNow = null; // 이 확장이 쓰는 원래 이동 명령
     function guardVolume(api) {
         let proto = api && Object.getPrototypeOf(api), d = null;
@@ -102,6 +135,8 @@
             const original = api?.[name];
             if (typeof original !== "function") continue;
             api[name] = async function (...args) {
+                // 붙잡는 동안 손대지 않은 볼륨 명령은 PC 볼륨을 스피커 것으로 잘못 보고 낸 것이라 버림
+                if (hold && /Volume$/.test(name) && !byHand()) { record("넘어가는 동안 나온 자동 볼륨 명령을 버림"); return; }
                 while (hold) await wait(40);
                 return original.apply(this, args);
             };
@@ -133,6 +168,7 @@
             return s;
         }
         if (!masking() || p.uri.startsWith("spotify:local:")) return s;
+        if (keyOf(s) !== track.key && track.key && !hold && connected(gates.기기?.shown)) guardLoud(volumeBefore());
         if (keyOf(s) !== track.key) track = { key: keyOf(s), at: hold?.nextAt ?? now - LAG_MS };
         const recent = now - onSpeakerAt < 10000;
         if (p.bad && recent && gaveUp !== p.key) { startHold(true); return smooth(s); }
@@ -155,7 +191,7 @@
         return !devices().speaker && !!p && !p.bad && !p.paused && gates.재생?.at >= hold.at;
     }
     function watchHold() {
-        if (!hold && connected(gates.기기?.raw)) { const v = platform().PlaybackAPI?._volume; if (typeof v === "number" && v >= 0) lastVolume = v; }
+        if (!hold && connected(gates.기기?.raw)) { const v = platform().PlaybackAPI?._volume; if (typeof v === "number" && v >= 0) { watchLoud(v); if (!loud || v <= loud.v + 0.05) noteVolume(v); } }
         if (gates.기기 && connected(gates.기기.raw)) { const p = playback(); if (p && !p.paused && !p.bad) onSpeakerAt = Date.now(); }
         if (!hold) return;
         const took = Date.now() - hold.at;
@@ -390,6 +426,7 @@
     if (gates.재생 && gates.기기) {
         if (typeof playerAPI.seekTo === "function") seekNow = playerAPI.seekTo.bind(playerAPI);
         defer(playerAPI, ["play", "pause", "resume", "skipToNext", "skipToPrevious", "seekTo"]);
+        if (typeof platform().PlaybackAPI?.setVolume === "function") setVolumeNow = platform().PlaybackAPI.setVolume.bind(platform().PlaybackAPI);
         defer(platform().PlaybackAPI, ["setVolume", "raiseVolume", "lowerVolume"]);
     }
     const volumeSafe = guardVolume(platform().PlaybackAPI);
@@ -411,7 +448,7 @@
     }
     run();
     try { localStorage.removeItem("connectKeeper:soft"); } catch (e) { /* 무시 */ }
-    record(`2.2.1 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
+    record(`2.3.0 시작 / 화면 통로: ${Object.keys(gates).join(", ") || "없음"}${volumeSafe ? "" : " / 볼륨 값은 못 감쌈"}`);
 
     // ---------- 켜고 끄기 ("확장 관리" 창의 스위치) ----------
     function toggle() {

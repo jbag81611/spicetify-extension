@@ -1,7 +1,7 @@
 // NAME: ivLyrics Device Delay
 // AUTHOR: 지훈
 // DESCRIPTION: 스피커마다 다른 소리 지연을 기기별로 기억해서, 재생 기기가 바뀌면 가사·영상 싱크를 자동으로 바꿈
-// VERSION: 1.3.0
+// VERSION: 1.3.1
 //
 // 원리
 //  - ivLyrics의 "전체 싱크"(모든 곡에 더해지는 값)를 기기마다 따로 저장해 두고, 기기가 바뀔 때 그 기기 값으로 바꿔 끼웁니다.
@@ -127,19 +127,13 @@
         ["옵션", () => { const v = repeatNow(); return direct({ endpoint: "set_options", repeating_context: v > 0, repeating_track: v === 2 }); }],
         ["반복", () => direct({ endpoint: "set_repeating_context", value: repeatNow() > 0 })],
         ["앱", () => Spicetify.Platform.PlayerAPI.setRepeat(repeatNow())],
-        ["볼륨", async () => {
-            const v = Number(Spicetify.Platform.ConnectAPI.state?.activeDevice?.volume), id = realId();
-            if (!(v >= 0)) throw new Error("볼륨을 모름");
-            const res = await fetch(`${SP}/connect/volume/from/${id}/to/${id}`, { method: "PUT", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ volume: Math.round(v <= 1 ? v * 65535 : v) }) });
-            if (!res.ok) throw new Error(String(res.status));
-        }],
     ];
     const watching = () => !!document.querySelector(".lyrics-lyricsContainer-LyricsContainer");
     function ask() {
         if (anchor?.length && anchor.base + Date.now() - anchor.at > anchor.length - 3000) return; // 곡이 끝나 감
         if (!anchor?.playing || anchor.key !== now?.key || anchor.kind === "join" && !probe.nextAt) return;
         const info = askInfo[now.key] ||= {};
-        info.way ||= 0;
+        if (!(info.way < WAYS.length)) info.way = 0;
         if (probe.waiting) {
             if (Date.now() - probe.waiting < WAIT_MS) return;
             // 답이 없음: 두 번(통하던 방법이면 다섯 번) 연달아 없으면 다음 방법으로, 다 안 되면 하루 쉼

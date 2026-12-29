@@ -11,7 +11,7 @@
     await new Promise((r) => setTimeout(r, 300));
   }
 
-  const VERSION = "v52.11-airplay";
+  const VERSION = "v52.12-airplay";
   const HELPER = "http://127.0.0.1:8765";
   const STORE_KEY = "localcast:enabled";
   const TAG = "[LocalCast]";
@@ -117,6 +117,7 @@
   }
   // 스피커 볼륨 지키기: 전환 직후 일정 시간 동안 스피커 볼륨이 PC 볼륨 쪽으로 바뀌면 되돌림
   let spkGuard = null;   // { until, vol }
+  let cvSeen = null;     // 스피커 볼륨으로 보이는 값과 그 값이 처음 보인 시각
   function guardSpeaker(vol, ms) { if (typeof vol === "number") spkGuard = { until: Date.now() + ms, vol: Math.min(vol, maxSpk()) }; }
   const nearPc = (v) => [pcVolBefore, lastPcVol].some((p) => typeof p === "number" && Math.abs(v - p) < 0.015);
   // 스피커가 재생 기기가 된 뒤 원하는 볼륨이 확실히 걸릴 때까지 확인
@@ -872,21 +873,28 @@
         // 스피커로 듣는 동안 PC 볼륨을 따로 맡아 둠: Spotify를 껐다 켜서 PC로 돌아오면 스피커 볼륨이 PC에 남기 때문에 이 값으로 복원
         if (active && typeof pcVolBefore !== "number" && typeof lastPcVol === "number") savePcVol(lastPcVol);
         let cv = Spicetify.Player.getVolume();
+        // 곡이 넘어가는 순간에는 PC 볼륨이 잠깐 스피커 볼륨처럼 보임 → 같은 값이 이어질 때만 믿음
+        if (!cvSeen || Math.abs(cvSeen.v - cv) > 0.004) cvSeen = { v: cv, at: Date.now() };
+        const cvFor = Date.now() - cvSeen.at, pcDev = list.find((d) => d.id === lid);
+        const isPcVol = nearPc(cv) || (pcDev && typeof pcDev.volume === "number" && Math.abs(cv - pcDev.volume) < 0.015);
         if (typeof cv === "number" && active && !userVol(2500)) {
           const g = spkGuard && Date.now() < spkGuard.until ? spkGuard : null;
           const ref = g ? g.vol : lastSpeakerVol;
           // 스피커 볼륨이 사용자 조작 없이 (PC 볼륨 값으로 / 갑자기 크게) 바뀌면 되돌림
-          const leak = typeof ref === "number" && cv > ref + 0.02 && (nearPc(cv) || (g && cv - ref > 0.1));
+          const leak = typeof ref === "number" && cv > ref + 0.02 && (isPcVol || (g && cv - ref > 0.1));
           if (leak && setVolIfActive(active.id, ref)) {
             log(`스피커 볼륨이 ${Math.round(cv * 100)}%로 바뀜(PC 볼륨) → ${Math.round(ref * 100)}%로 되돌림`);
             cv = ref;
           }
         }
         if (typeof cv === "number" && cv > maxSpk() + 0.004) {
-          try { Spicetify.Player.setVolume(maxSpk()); } catch (e) { /* 무시 */ }
-          log(`Connect 볼륨 ${Math.round(cv * 100)}% → 최대 ${Math.round(maxSpk() * 100)}%로 제한`);
-          capNotice();
-        } else if (!spkGuard || Date.now() > spkGuard.until || userVol(2500)) rememberSpeakerVol(cv);
+          // 직접 올린 게 아니면 최대치(50%)가 아니라 듣던 볼륨으로 되돌림. 제한하려다 오히려 커지는 일이 없게 함
+          const to = userVol(2500) || typeof lastSpeakerVol !== "number" ? maxSpk() : Math.min(lastSpeakerVol, maxSpk());
+          if ((userVol(2500) || cvFor >= 350) && active && setVolIfActive(active.id, to)) {
+            log(`Connect 볼륨 ${Math.round(cv * 100)}% → ${Math.round(to * 100)}%로 내림${to < maxSpk() ? " (듣던 볼륨)" : " (최대)"}`);
+            if (to >= maxSpk()) capNotice();
+          }
+        } else if (userVol(2500) || (cvFor >= 1200 && (!spkGuard || Date.now() > spkGuard.until))) rememberSpeakerVol(cv);
         const p = await makePlan(data, item);
         if (p.row) {
           // 스피커(Connect) 재생 중엔 getDuration()이 0일 때가 있어 곡 정보의 길이로 보완

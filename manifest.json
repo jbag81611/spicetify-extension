@@ -1,12 +1,12 @@
 {
-  "updated": "2026-12-29T08:51:40Z",
+  "updated": "2026-12-29T10:13:26Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
       "name": "스피커 끊김 방지",
-      "version": "2.2.1",
-      "notes": "스피커에서 자동재생으로 넘어갈 때 녹색 바와 재생 시간이 안 끊기고 이어져 보이게 함",
-      "sha256": "C9E0A4413BE76999098C447A20D9B6D5DBDBBD2821C2AF5FDB8C81A448D24F4D"
+      "version": "2.3.0",
+      "notes": "[중요] 다음 곡으로 넘어갈 때 스피커 소리가 커지던 문제 수정, 커지면 바로 내리는 안전장치 추가",
+      "sha256": "5B197DEB936ABB2BD5AEAD9618E1D5CBB7B8A40E7B05D4174E67F2D61A5EA0DF"
     },
     {
       "file": "extUpdater.js",
@@ -18,9 +18,9 @@
     {
       "file": "ivLyricsAiLyricSync.js",
       "name": "AI 가사 싱크",
-      "version": "1.3.0",
-      "notes": "AI가 실제 노래(미리듣기)를 듣고 가사 싱크를 맞춤, 예전에 맞춘 곡도 다시 확인",
-      "sha256": "AA414328D5609F1DEDE92654FD59DCDFA6751D42BBE262993A8E83A9571E2353"
+      "version": "1.3.1",
+      "notes": "실제 노래(미리듣기)를 못 불러오던 문제 수정",
+      "sha256": "861C2149E2A9E09C20EE7C240CAB9BA13F3E64A5DC8D5B42E10A31BA1766163E"
     },
     {
       "file": "ivLyricsAiVideoSync.js",
@@ -39,9 +39,9 @@
     {
       "file": "ivLyricsDeviceDelay.js",
       "name": "기기별 싱크",
-      "version": "1.3.0",
-      "notes": "스피커에 지금 재생 위치를 직접 물어봐서 자동으로 맞춤, 버튼은 \"자동\"으로 표시",
-      "sha256": "FF7CB243279ED8F36A81456F4B714658D9B4F48819D79AFA05B3EF04779F2DD7"
+      "version": "1.3.1",
+      "notes": "스피커에 위치를 물을 때 볼륨 명령은 쓰지 않게 함",
+      "sha256": "2A4A08819D4FD7F48CC13281E9CE48D359FBB5B7F0A4196694BC82192FBA78E2"
     },
     {
       "file": "ivLyricsFullscreenBridge.js",
@@ -88,9 +88,9 @@
     {
       "file": "localcast.js",
       "name": "LocalCast",
-      "version": "52.11",
-      "notes": "Spotify를 껐다 켠 뒤 PC 볼륨이 스피커 볼륨으로 바뀌던 문제 고침",
-      "sha256": "DD8DDCB0A0418510912A3C02DFD0B554E6956BF04AB40EBA502AA67F0CA04960"
+      "version": "52.12",
+      "notes": "[중요] 다음 곡으로 넘어갈 때 스피커 볼륨이 50%로 올라가던 문제 수정",
+      "sha256": "E6A5D7BAE2A42D50C4030137529CC24AE23261BDC5ECF5B4C558B386D2DA8E0C"
     }
   ],
   "packages": [
@@ -159,8 +159,8 @@
         },
         {
           "path": "localcast.js",
-          "sha256": "DD8DDCB0A0418510912A3C02DFD0B554E6956BF04AB40EBA502AA67F0CA04960",
-          "size": 136118
+          "sha256": "E6A5D7BAE2A42D50C4030137529CC24AE23261BDC5ECF5B4C558B386D2DA8E0C",
+          "size": 137031
         },
         {
           "path": "localcast_helper.py",
