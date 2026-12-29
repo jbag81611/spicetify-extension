@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T08:26:09Z",
+  "updated": "2026-12-29T08:27:27Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.8.1",
-      "notes": "영어 단어 품사를 V·N·Adj로 기본형 줄에 표시, 뜻은 한 줄로 정리",
-      "sha256": "E03A2124FDEBF70A90347BCA5E99E3C070411844B33E3E017D4F001625464BC4"
+      "version": "1.8.2",
+      "notes": "문법 설명에서 단순한 단어 뜻은 빼고 관용구·특이한 뜻만 설명",
+      "sha256": "7849F2ECAADBBEB885836F7B7461F0EE4D4D30C3041D36E613823816B6BA0853"
     },
     {
       "file": "ivLyricsHideCredits.js",

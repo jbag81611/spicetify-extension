@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.8.1
+// VERSION: 1.8.2
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -11974,14 +11974,16 @@ POINTS (4 strings): ["exact words copied from the line","type in Korean, max 10 
 Judge for yourself, as an experienced teacher, where a Korean student would stop, misread or be unable to explain the line, and explain exactly those places. Look at every word of the line once for these typical traps:
 - to: is it a to-infinitive (which use: 명사적, 형용사적, 부사적 목적·결과·이유·판단) or the preposition to + noun/-ing (look forward to, used to -ing, make love to)? be to, used to, have to versus have + O + to, 의문사 + to.
 - Apostrophes: what is hidden in it. 'd = would or had, 's = is, has or possessive, dropped letters (makin', 'cause, 'em, o'), ain't, y'all, double contractions (I'd've, shouldn't've). Explain the ambiguous and the colloquial ones, not I'm, it's, don't, can't, you're, I'll.
-- -ing and p.p.: gerund, participle, 분사구문 or progressive? Past tense or p.p.? What does it modify?
+- -ing and p.p.: gerund, participle, 분사구문 or progressive? Past tense or p.p.? What does it modify? Skip -ing words that are simply everyday nouns or adjectives (feeling, morning, building).
 - Clauses: 간접의문문 and its word order, that (접속사, 관계대명사, 동격, 지시, so ~ that), what (관계대명사 or 의문사), whether/if, omitted relatives and that, relative adverbs, whatever/wherever.
-- Adverbs and small words that mislead: hardly, barely, still, yet, even, just, only, ever, once, though, too, either, rather, much, long, way; as, for, but, so, since, while, like, than, till used in an unexpected sense; adverbs that look like adjectives and the reverse; a word whose part of speech is not the usual one.
+- Adverbs and small words that mislead: hardly, barely, still, yet, even, just, only, ever, once, though, too, either, rather, much, long, way; as, for, but, so, since, while, like, than, till used in an unexpected sense; adverbs that look like adjectives and the reverse. Only when the sense here is not the first one a student would think of.
 - Verb patterns: 사역·지각동사 + O + 원형/분사, wish and if with 가정법, had better, would rather, modal + have p.p., perfect tenses with a nuance, unusual passives, get + p.p.
 - Order and omission: 도치, 강조구문, do 강조, 생략, 삽입, 가주어·가목적어, comparison patterns, 부분부정, 이중부정, poetic word order, nonstandard grammar (she don't, them boys).
 - Fixed idioms and phrasal verbs whose meaning cannot be guessed from the words. An ordinary combination such as "better place" or "hold my hand" is not an idiom.
 If one of these is really there, always explain it. If the line is simply easy, give no points.
-Never explain: the dictionary meaning of a single ordinary word (the student taps the word for that), be-verbs, simple tenses, agreement, plurals, articles, plain and/but, addressing someone. Do not repeat the TYPE as a point. No weak or doubtful points.
+WORD MEANINGS: never write a point that just tells what a word means or what part of speech it is (feelin' = 감정, 명사). The student taps the word for that. A single word gets a meaning point ONLY when its meaning here clearly differs from its usual one (slang, figurative, or a rare sense: sick = 끝내주는, blue = 우울한); then the type is 특이한 뜻 and the last string names the usual meaning.
+One point per expression: do not list the same words twice.
+Never explain: be-verbs, simple tenses, agreement, plurals, articles, plain and/but, addressing someone. Do not repeat the TYPE as a point. No weak or doubtful points.
 Check that each point is correct for THIS line, using the lines before and after.
 Telegraphic Korean notes only: end with a noun or a stem, never a full sentence (no ~예요, ~습니다, ~다). Do not repeat the type or the meaning in the last string.
 
@@ -11992,11 +11994,13 @@ Example: 0: I wonder where you are -> {"l":[[0,[["I","S"],["wonder","V"],["where
 Example: 0: Make a better place -> {"l":[[0,[["Make","V"],["a better place","O"],["Make","명령문","더 나은 곳을 만들어요","주어 You 생략, 함께하자고 호소하는 느낌"]]]]}
 Example (line before: There's an old man sitting next to me): 0: Makin' love to his tonic and gin -> {"l":[[0,[["Makin' love to","V'"],["his tonic and gin","O'"],["Makin' love to","현재분사구","술잔을 애지중지하며","앞줄 an old man을 꾸밈, sitting과 나란히"],["Makin'","g 탈락","= making","말하듯 -ing의 g를 뺀 꼴"],["to his tonic and gin","전치사 to","~에게, ~을 상대로","to부정사 아님, 뒤에 명사"],["Makin' love to","비유","술을 연인 대하듯 음미","make love to = 사랑을 나누다"]]]]}`;
     }
+    // 단어 하나의 뜻·품사만 알려주는 설명은 뺌 (단어를 누르면 나오는 내용). 뜻이 평소와 다르면 "특이한 뜻"으로 옴
+    const JUST_WORD = /^(일반 ?|보통 ?|추상 ?)?(명사|동사|형용사|대명사|단어|단어 ?뜻|어휘|뜻|의미)$/;
     // done: 답이 끝까지 왔을 때만 저장
     function readGrammar(text, rows, done) {
         const ok = (Array.isArray(rows) ? rows : []).filter((v) => Array.isArray(v) && v.every((x) => typeof x === "string"));
         const cut = (v, n) => String(v || "").trim().slice(0, n);
-        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(`${v[2]}${v[3] || ""}`) && !/^(평서문|의문문)$/.test(v[1].trim())).slice(0, 6).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
+        const parts = [], points = ok.filter((v) => v.length >= 3 && /[가-힣]/.test(`${v[2]}${v[3] || ""}`) && !/^(평서문|의문문)$/.test(v[1].trim()) && !(!/\s/.test(v[0].trim()) && JUST_WORD.test(v[1].trim()))).slice(0, 6).map((v) => [cut(v[0], 80), cut(v[1], 16), cut(v[2], 60), cut(v[3], 80)]);
         // 문장에 정말 있는 표현만, 앞에서부터 차례로
         const low = text.toLowerCase().replace(/[’`]/g, "'");
         let pos = 0;
@@ -12015,8 +12019,8 @@ Example (line before: There's an old man sitting next to me): 0: Makin' love to 
                 const word = text.slice(at, at + len), hint = role === "Conj" && CONJ_HINT[word.toLowerCase()];
                 if (hint && !points.some((v) => v[0].toLowerCase() === word.toLowerCase())) points.unshift([word, "접속사", ...hint]);
             }
-            const key = `en|${text}`, line = { ...known.get(key), g7: out };
-            delete line.g; delete line.g2; delete line.g3; delete line.g4; delete line.g5; delete line.g6;
+            const key = `en|${text}`, line = { ...known.get(key), g8: out };
+            delete line.g; delete line.g2; delete line.g3; delete line.g4; delete line.g5; delete line.g6; delete line.g7;
             known.set(key, line);
             saveAi();
         }
@@ -12026,7 +12030,7 @@ Example (line before: There's an old man sitting next to me): 0: Makin' love to 
     const answerRows = (l, n, only) => (l || []).find((x) => Number(x?.[0]) === n && Array.isArray(x[1]))?.[1] || (only && typeof l?.[0]?.[0] === "string" ? l : null);
     const studying = new Map(); // 가사 줄 → { work, part, show }
     function askGrammar(text, meaning, show) {
-        const had = known.get(`en|${text}`)?.g7;
+        const had = known.get(`en|${text}`)?.g8;
         if (had) return Promise.resolve(had);
         const now = studying.get(text);
         // 여러 줄을 묶어 미리 묻는 중인 줄을 눌렀으면 기다리지 않고 그 줄만 바로 물어봄
@@ -12060,13 +12064,13 @@ Example (line before: There's an old man sitting next to me): 0: Makin' love to 
     async function studyNext(text) {
         if (!gemini()) return;
         const all = linesOnScreen(LATIN), from = all.indexOf(text);
-        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g7 && !studying.has(t)).slice(0, 5);
+        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g8 && !studying.has(t)).slice(0, 5);
         if (from < 0 || !lines.length) return;
         const work = askGemini(grammarPrompt(lines.map((t) => ({ text: t })), all), 25000, `문법 ${lines.length}줄 미리 찾기`, true).catch(() => null);
         lines.forEach((t, n) => {
             const job = { batch: true };
             studying.set(t, job);
-            job.work = work.then((json) => (known.get(`en|${t}`)?.g7 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
+            job.work = work.then((json) => (known.get(`en|${t}`)?.g8 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
                 .finally(() => { if (studying.get(t) === job) studying.delete(t); });
         });
     }
@@ -12800,7 +12804,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
-            const had = known.get(`en|${hit.text}`)?.g7;
+            const had = known.get(`en|${hit.text}`)?.g8;
             my.wait = !had;
             setModel(had);
             wake();
