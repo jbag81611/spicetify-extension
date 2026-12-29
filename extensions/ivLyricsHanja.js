@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.9.0
+// VERSION: 1.10.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -12,7 +12,8 @@
 //    번역 줄에 마우스를 잠깐 대면 미리 물어보고, 창을 열면 다음 몇 줄도 미리 물어봄.
 //  - 중국어 곡: 단어(安靜)면 단어 뜻과 글자마다 훈음·광둥어·보통화, 한 글자면 그 글자만. 그 노래에 맞는 쪽에 색칠.
 //    틀렸으면 다른 쪽을 누르면 바뀌고 그 곡은 기억함.
-//  - 중국어 번역 줄 우클릭: 문장을 단어로 나눠 뜻을 붙이고, 그 뜻이 한자 훈음에서 어떻게 나오는지 풀어 줌.
+//  - 중국어 번역 줄 우클릭: 문장을 단어로 나눠 뜻을 붙이고, 훈음만으로는 알 수 없는 말(的·了·還·會·把처럼 조사나 어미 노릇을 하는 글자)만 설명.
+//    단어를 누르면 그 단어의 창(글자별 훈음·읽기)으로 바뀌고, ‹ 버튼으로 문장으로 돌아옴.
 //  - 중국어 곡에서 ivLyrics 메뉴 → 변환 → "발음"을 켜면, 한자마다 바로 위에 발음(보통화 병음 / 광둥어 월병)을 붙임.
 //  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
 //  - 닫기: ✕, Esc, 바깥 클릭. 곡이 바뀌어도 닫힘.
@@ -11638,7 +11639,7 @@
         return { song, l: l.length ? l : rows };
     }
     // 문법은 ivLyrics에서 고른 모델을 쓰되 생각 단계를 최소로. 최소를 못 받는 모델은 기억해 두고 low로
-    const noMinimal = new Set();
+    const noMinimal = new Set((() => { try { return JSON.parse(localStorage.getItem("ivl-hanja:no-minimal")) || []; } catch (e) { return []; } })());
     const lightThinking = (model) => (/2\.5/.test(model) ? thinking(model) : { thinkingLevel: /flash-lite/.test(model) || noMinimal.has(model) ? "low" : "minimal" });
     // 답이 오는 대로 조금씩 읽음. onText에는 지금까지 온 글 전체를 줌
     async function readStream(res, onText) {
@@ -11676,7 +11677,7 @@
                         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, thinkingConfig: best ? lightThinking(model) : thinking(model) } }),
                     });
                     let res = await send();
-                    if (best && res.status === 400 && lightThinking(model).thinkingLevel === "minimal" && /think/i.test(await res.clone().text())) { noMinimal.add(model); res = await send(); }
+                    if (best && res.status === 400 && lightThinking(model).thinkingLevel === "minimal" && /think/i.test(await res.clone().text())) { noMinimal.add(model); try { localStorage.setItem("ivl-hanja:no-minimal", JSON.stringify([...noMinimal])); } catch (e) { /* 무시 */ } res = await send(); }
                     const data = onText && res.ok ? {} : await res.json().catch(() => ({}));
                     if (!res.ok) {
                         last = `${model} ${res.status} ${String(data.error?.message || "").slice(0, 120)}`;
@@ -12027,52 +12028,49 @@ Example (line before: There's an old man sitting next to me): 0: Makin' love to 
         }
         return out;
     }
-    // ----- 중국어 문장 풀이. 결과: { s: [[자리, 길이, 뜻], ...], p: [[단어 자리, 길이, 한자와 엮은 설명], ...], lit: 직역 }
+    // ----- 중국어 문장 풀이. 결과: { s: [[자리, 길이, 뜻], ...], p: [[자리, 길이, 우리말로 치면, 하는 일], ...] } p는 훈음으로 알 수 없는 말만
     const isChinese = (t) => (t.match(/[\u3400-\u9fff]/g) || []).length >= 2 && !KANA.test(t) && language(t) === "zh";
     function sentencePrompt(lines, all) {
         const i = all.indexOf(lines[0].text), j = all.indexOf(lines[lines.length - 1].text);
-        return `You explain Chinese song lyric lines (Mandarin or Cantonese) to a Korean who knows Korean 한자 훈음 (月 = 달 월) but no Chinese. Show how the meaning of each line comes out of its characters. No grammar terms.
+        return `You help a Korean read Chinese song lyrics (Mandarin or Cantonese). He knows Korean 한자 훈음 well, so words like 季候風, 分開, 說, 月亮 need NO explanation. What he cannot guess are characters that do NOT carry their 훈 here but work like Korean 조사, 어미 or 보조 표현 (을/를, ~의, ~했다, ~할까, ~도).
 ${songLine()}
 Line before: ${all[i - 1] || "-"}
 LINES TO EXPLAIN:
 ${lines.map((l, n) => `${n}: ${l.text}${l.meaning ? `   (Korean: ${l.meaning})` : ""}`).join("\n")}
 Line after: ${(j >= 0 && all[j + 1]) || "-"}
 
-For every numbered line output, in order:
-1. One row of 3 strings for every word, dividing the WHOLE line into natural words: ["word exactly as written","Korean meaning in this line, max 10 characters","how the characters make that meaning, in Korean, max 34 characters"].
-Third string:
-- Put the characters in parentheses after the Korean they stand for: 月亮 = "밝게(亮) 빛나는 달(月)". Follow the real 훈 of the characters; when the meaning has drifted from them, say how it got there.
-- If Korean has the same 한자어, name it: 代表 = "우리말 '대표'와 같은 말, 대신해(代) 드러냄(表)". If the Korean word means something different, point that out: 愛人 = "우리말 '애인'과 달리 배우자도 뜻함".
-- Single character: how its 훈 is used here: 深 = "사랑이 깊다는 뜻". If the 훈 simply is the meaning (心 = 마음), write "그대로".
-- "" for words with nothing to explain from the characters: pronouns, 的 了 著 嗎 啊 是 在 and other particles, names, plain numbers.
-- Do not repeat the second string alone. Do not invent false etymology.
-2. Then one row of 2 strings: ["=","word-for-word Korean rendering of the whole line in natural Korean order, max 40 characters"].
-Telegraphic Korean notes in the third string: end with a noun or a stem (no ~예요, ~습니다).
+For every numbered line divide the WHOLE line into natural words, in order.
+- Content word (its 한자 already tell the meaning): 2 strings ["word exactly as written","Korean meaning in this line, max 8 characters"].
+- Function word: 4 strings ["word exactly as written","Korean meaning in this line, max 8 characters","the Korean 조사, 어미 or word it stands for here, max 10 characters","what it does in THIS line, in plain Korean, max 26 characters"].
+
+Function words are: structural and aspect particles (的 地 得 了 著 過), 把 被 讓 給 對 跟 向 從 在 used like 조사, 會 要 能 可 該 as endings, 就 才 還 也 都 又 再 卻 只 adding nuance, sentence-final 嗎 呢 吧 啊 啦, 是...的, 所, 怎麼, complements that lost their literal meaning (起來, 下去, 出, 開, 住, 到), measure words, and Cantonese 嘅 咗 緊 喺 唔 冇 係 啲 咁 佢 啦 喎. Any other character counts too when its 훈 would mislead him here.
+- Do not mark a word as a function word if it is used in its literal 훈 (在 as 있다 with a place is fine to mark, 開 in 開門 is not).
+- The third string is the most useful part: give the Korean piece itself: 把 "~을/를", 的 "~의, ~한", 了 "~했다", 會 "~할까", 還 "~하고도".
+- The fourth string says what it attaches to or what feeling it adds: 還 "헤어지자고 해 놓고도 아직 그렇다는 느낌". No grammar jargon, no 훈음, do not repeat the third string. End with a noun or a stem (no ~예요, ~습니다).
 
 Output compact JSON only: {"l":[[line number,[rows]],...]}
-Example: 0: 月亮代表我的心 -> {"l":[[0,[["月亮","달","밝게(亮) 빛나는 달(月)"],["代表","나타내다","우리말 '대표'와 같은 말, 대신해(代) 드러냄(表)"],["我的","나의",""],["心","마음","그대로"],["=","달이 내 마음을 나타낸다"]]]]}`;
+Example: 0: 明明還說分開 怎麼會情動 -> {"l":[[0,[["明明","분명히"],["還","그래도","~하고도","헤어지자 말해 놓고도 여전하다는 느낌"],["說","말하다"],["分開","헤어지다"],["怎麼","어째서","어떻게, 왜","뒤의 會와 붙어 '어떻게 ~할 수가'"],["會","~할까","~할까, ~하게 되나","모이다가 아니라 그럴 가능성을 말함"],["情動","마음이 흔들리다"]]]]}
+Example: 0: 我把愛給了你 -> {"l":[[0,[["我","나"],["把","~을","~을/를","바로 뒤 愛가 목적어라는 표시"],["愛","사랑"],["給","주다"],["了","~했다","~했다","주는 일이 끝났다는 표시"],["你","너"]]]]}`;
     }
     function readSentence(text, rows, done) {
-        const out = { s: [], p: [], lit: "" }, seen = new Set();
+        const out = { s: [], p: [] }, seen = new Set();
         let pos = 0;
         for (const v of (Array.isArray(rows) ? rows : []).filter((q) => Array.isArray(q) && q.every((x) => typeof x === "string"))) {
-            const word = v[0].trim(), mean = String(v[1] || "").trim().slice(0, 40);
-            if (word === "=") { out.lit = String(v[1] || "").trim().slice(0, 100); continue; }
-            const at = HAN.test(word) ? text.indexOf(word, pos) : -1;
-            if (v.length < 3 || at < 0) continue;
+            const word = v[0].trim(), at = HAN.test(word) ? text.indexOf(word, pos) : -1;
+            if (v.length < 2 || at < 0) continue;
             pos = at + word.length;
-            out.s.push([at, word.length, mean]);
-            const note = v[2].trim().slice(0, 90);
-            if (note && !seen.has(word)) { seen.add(word); out.p.push([at, word.length, note]); }
+            const like = (v[2] || "").trim().slice(0, 30), role = (v[3] || "").trim().slice(0, 70);
+            out.s.push([at, word.length, v[1].trim().slice(0, 30)]);
+            if (like && role && !seen.has(word) && out.p.length < 6) { seen.add(word); out.p.push([at, word.length, like, role]); }
         }
         if (!out.s.length) return null;
-        if (done) { const key = `zh|${text}`; known.set(key, { ...known.get(key), z1: out }); saveAi(); }
+        if (done) { const key = `zh|${text}`, line = { ...known.get(key), z2: out }; delete line.z1; known.set(key, line); saveAi(); }
         return out;
     }
     // 번역 줄을 눌렀을 때의 설명: 영어는 문법, 중국어는 한자 풀이
     const STUDY = {
         en: { key: "g8", prompt: grammarPrompt, read: readGrammar, re: LATIN, fits: isEnglish, name: "문법" },
-        zh: { key: "z1", prompt: sentencePrompt, read: readSentence, re: HAN, fits: isChinese, name: "문장 풀이" },
+        zh: { key: "z2", prompt: sentencePrompt, read: readSentence, re: HAN, fits: isChinese, name: "문장 풀이" },
     };
     const studied = (lang, text) => known.get(`${lang}|${text}`)?.[STUDY[lang].key];
     // 답에서 n번째 줄의 묶음들. 한 줄만 물었을 때는 줄 번호를 빼먹은 답도 받음
@@ -12328,19 +12326,26 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
 :is(.lyrics-karaoke-char--done, .lyrics-karaoke-char--active) > .hj-py, .lyrics-karaoke-line.is-complete .hj-py { color: var(--lyrics-color-active); -webkit-text-fill-color: var(--lyrics-color-active); }
 .hj-line { font-size: 19px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .ivl-hanja.is-grammar { width: max-content; min-width: 340px; max-width: 720px; }
+.ivl-hanja.is-grammar:has(.is-zh) { min-width: 300px; max-width: 560px; }
 .ivl-hanja.is-grammar .hj-main > .hj-dim { white-space: normal; margin-top: 8px; }
 .hj-parse { display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .hj-parse > span { display: inline-flex; flex-direction: column; }
 .hj-parse .t { font-size: 20px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .hj-parse .t u { text-decoration: none; border-bottom: 2.5px solid var(--c, rgba(255,255,255,.35)); padding-bottom: 1px; -webkit-box-decoration-break: clone; }
 .hj-parse small { margin-top: 3px; min-height: 1.3em; font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--c, var(--hj-dim)); }
-.hj-parse.is-zh .t { font-size: 24px; }
-.hj-parse.is-zh small { font-weight: 500; color: rgba(255,255,255,.85); }
-.hj-tag { margin-right: 6px; padding: 1px 7px; border-radius: 6px; font-size: 12px; background: rgba(255,255,255,.14); color: #fff; }
-.hj-rules.is-two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
-.hj-huns { margin-left: 8px; font-size: 13.5px; color: var(--hj-dim); }
-.hj-huns > span { display: inline-block; margin-right: 9px; }
-.hj-huns b { font-size: 14px; font-weight: 500; color: inherit; }
+.hj-parse.is-zh { gap: 4px 4px; margin: 0 -6px; }
+.hj-parse.is-zh button { display: inline-flex; flex-direction: column; align-items: center; padding: 3px 6px 5px; border: 0; border-radius: 9px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+.hj-parse.is-zh button:hover { background: rgba(255,255,255,.1); }
+.hj-parse.is-zh .t { font-size: 23px; font-weight: 600; }
+.hj-parse.is-zh small { margin-top: 1px; font-size: 13px; font-weight: 400; color: var(--hj-dim); }
+.hj-parse.is-zh .is-role .t { padding: 0 5px; border-radius: 7px; background: var(--hj-tile); color: var(--hj-ink); font-weight: 700; }
+.hj-parse.is-zh .is-role small { color: #fff; }
+.hj-role { display: flex; align-items: center; gap: 14px; padding: 8px; margin: 0 -8px; border-top: 1px solid rgba(255,255,255,.11); }
+.hj-role:hover { background: rgba(255,255,255,.07); }
+.hj-role-ch { flex: none; min-width: 34px; font-size: 25px; font-weight: 700; text-align: center; }
+.hj-role b { font-size: 15.5px; font-weight: 700; }
+.hj-role div > div span { margin-left: 9px; font-size: 13px; color: var(--hj-dim); }
+.hj-role p { margin: 1px 0 0; font-size: 14.5px; line-height: 1.45; word-break: keep-all; }
 .hj-rule { padding: 9px 8px; margin: 0 -8px; border-top: 1px solid rgba(255,255,255,.11); }
 .hj-rule:hover { background: rgba(255,255,255,.07); }
 .hj-rule b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
@@ -12413,7 +12418,14 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         return s;
     }
     function buttons(text, langs) {
-        const b = el("div", "hj-btns"), v = voice(langs);
+        const b = el("div", "hj-btns"), v = voice(langs), back = pop?.back;
+        if (back) {
+            const s = el("button");
+            s.type = "button"; s.title = "문장으로 돌아가기"; s.setAttribute("aria-label", "문장으로 돌아가기");
+            s.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+            s.addEventListener("click", back);
+            b.append(s);
+        }
         if (v) {
             const s = el("button");
             s.type = "button"; s.title = "발음 듣기"; s.setAttribute("aria-label", "발음 듣기"); s.innerHTML = SVG.say;
@@ -12458,38 +12470,35 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         if (m.grammar && lang === "zh") {
             if (m.points) {
                 const parse = el("div", "hj-parse is-zh");
+                const roles = new Set(m.points.p.map((q) => m.text.slice(q[0], q[0] + q[1])));
                 for (const [at, len, mean] of m.points.s) {
-                    const c = el("span"), t = el("span", "t", "", zh);
-                    t.append(el("u", "", m.text.slice(at, at + len)));
-                    c.append(t, el("small", "", mean));
+                    const word = m.text.slice(at, at + len), c = el("button", roles.has(word) ? "is-role" : "");
+                    c.type = "button";
+                    c.title = "눌러서 글자별 훈음·읽기 보기";
+                    c.append(el("span", "t", word, zh), el("small", "", mean));
+                    // 단어를 누르면 그 단어의 창으로
+                    c.addEventListener("click", () => {
+                        const { hit, grammar } = pop, to = at + Math.max(0, word.search(HAN));
+                        open({ ...hit, at: to, ch: m.text[to] }, null, () => open(hit, grammar)).catch((err) => console.warn(LOG, err));
+                    });
                     spotlight(c, at, len);
                     parse.append(c);
                 }
                 main.append(parse);
             } else main.append(el("div", "hj-line", m.text, zh));
             if (m.meaning) main.append(el("div", "hj-dim", m.meaning));
-            if (m.points?.lit && plainKo(m.points.lit) !== plainKo(m.meaning)) { const d = el("div", "hj-dim"); d.append(el("span", "hj-tag", "직역"), m.points.lit); main.append(d); }
             head.append(main, buttons(m.text, pop.say === "yue" ? ["zh-hk", "yue"] : ["zh-cn", "zh-tw", "cmn"]));
-            if (!m.points) list.append(el("div", "hj-foot", wait ? "한자를 풀어 보는 중…" : "설명을 가져오지 못했어요. 잠시 뒤에 다시 눌러 주세요."));
-            else if (!m.points.p.length && !wait) list.append(el("div", "hj-foot", "한자로 따로 풀 만한 단어가 없는 문장이에요."));
-            const grid = el("div", `hj-rules${(m.points?.p.length || 0) > 3 ? " is-two" : ""}`);
-            for (const [at, len, note] of m.points?.p || []) {
-                const row = el("div", "hj-rule"), word = m.text.slice(at, at + len), huns = el("span", "hj-huns");
-                for (const ch of new Set(word)) {
-                    const hun = HAN.test(ch) ? korean(ch, "zh").hun : "";
-                    if (!hun) continue;
-                    const one = el("span");
-                    if ([...word].length > 1) one.append(el("b", "", ch, zh), " ");
-                    one.append(hun);
-                    huns.append(one);
-                }
-                row.append(el("b", "", word, zh), huns);
-                // "마음 심 그대로"처럼 훈음을 되풀이하는 말은 뺌
-                if ([...word].length > 1 || plainKo(note).replace("그대로", "").replace(plainKo(huns.textContent), "")) row.append(el("p", "", note));
+            if (!m.points) list.append(el("div", "hj-foot", wait ? "문장을 살펴보는 중…" : "설명을 가져오지 못했어요. 잠시 뒤에 다시 눌러 주세요."));
+            for (const [at, len, like, role] of m.points?.p || []) {
+                const row = el("div", "hj-role"), word = m.text.slice(at, at + len), body = el("div"), top = el("div");
+                top.append(el("b", "", like));
+                const hun = len === 1 ? korean(word, "zh").hun : "";
+                if (hun) top.append(el("span", "", `원래 ${hun}`));
+                body.append(top, el("p", "", role));
+                row.append(el("span", "hj-role-ch", word, zh), body);
                 spotlight(row, at, len);
-                grid.append(row);
+                list.append(row);
             }
-            list.append(grid);
         } else if (m.grammar) {
             // 문장 성분: 표현마다 밑줄과 이름. 사이에 남은 말은 이름 없이 그대로
             if (m.points?.s?.length) {
@@ -12884,7 +12893,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
     function wake() { if (!looping && (pop || holds.length || hover)) looping = requestAnimationFrame(loop); }
     const langFor = (hit) => { if (LATIN.test(hit.ch)) return "en"; const l = language(hit.text); return l === "ko" && !HAN.test(hit.ch) ? "ja" : l; };
 
-    async function open(hit, grammar) {
+    async function open(hit, grammar, back) {
         const lang = grammar?.lang || langFor(hit);
         close();
         if (!grammar) settle(hit, lang);
@@ -12899,7 +12908,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const size = parseFloat(look.fontSize) || 32;
         const zoom = Math.max(1, Math.min(1.5, size / 42)); // 가사가 크면 팝업도 같이 커짐
         box.style.zoom = zoom;
-        const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
+        const my = pop = { box, hit, back, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
             const had = studied(lang, hit.text);

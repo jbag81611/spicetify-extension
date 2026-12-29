@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T10:13:26Z",
+  "updated": "2026-12-29T10:35:31Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.9.0",
-      "notes": "중국어 번역 줄을 우클릭하면 한자 훈음과 엮어 문장 뜻 풀이",
-      "sha256": "9C9BDCA436BF9244BD1A747FC787379A8B1744EC111E2FA79B9489C55313A0A2"
+      "version": "1.10.0",
+      "notes": "중국어 문장 풀이를 깔끔하게: 조사처럼 쓰인 글자만 설명, 단어를 누르면 글자별 내용",
+      "sha256": "B72056DA1300CF9C1905BCF214E2BDCB6B5BF9D8448A9B3307EAA0728484E077"
     },
     {
       "file": "ivLyricsHideCredits.js",
@@ -88,9 +88,9 @@
     {
       "file": "localcast.js",
       "name": "LocalCast",
-      "version": "52.12",
-      "notes": "[중요] 다음 곡으로 넘어갈 때 스피커 볼륨이 50%로 올라가던 문제 수정",
-      "sha256": "E6A5D7BAE2A42D50C4030137529CC24AE23261BDC5ECF5B4C558B386D2DA8E0C"
+      "version": "52.13",
+      "notes": "PC 볼륨이 스피커 볼륨만큼 자꾸 줄어들던 문제 수정 (곡 넘어갈 때 스피커 소리 커지던 문제 수정 포함)",
+      "sha256": "265CA9A716CB4432B969FD1F4A965E00DD7C72D244B6CA8F9984FABD8D604CA6"
     }
   ],
   "packages": [
@@ -159,8 +159,8 @@
         },
         {
           "path": "localcast.js",
-          "sha256": "E6A5D7BAE2A42D50C4030137529CC24AE23261BDC5ECF5B4C558B386D2DA8E0C",
-          "size": 137031
+          "sha256": "265CA9A716CB4432B969FD1F4A965E00DD7C72D244B6CA8F9984FABD8D604CA6",
+          "size": 138115
         },
         {
           "path": "localcast_helper.py",

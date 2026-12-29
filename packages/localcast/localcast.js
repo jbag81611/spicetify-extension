@@ -11,7 +11,7 @@
     await new Promise((r) => setTimeout(r, 300));
   }
 
-  const VERSION = "v52.12-airplay";
+  const VERSION = "v52.13-airplay";
   const HELPER = "http://127.0.0.1:8765";
   const STORE_KEY = "localcast:enabled";
   const TAG = "[LocalCast]";
@@ -98,7 +98,7 @@
   // 사용자가 볼륨바/음소거/단축키를 직접 만졌는지 (그 외의 볼륨 변화는 의심)
   let userVolAt = 0, volDrag = false;
   const userVol = (ms = 1500) => volDrag || Date.now() - userVolAt < ms;
-  const VOLSEL = '[data-testid="volume-bar"], .volume-bar, .main-nowPlayingBar-volumeBar, .volume-bar__icon-button, [data-testid="volume-bar-toggle-mute-button"], [aria-label*="볼륨"], [aria-label*="olume"], [aria-label*="음소거"]';
+  const VOLSEL = '[class*="volume" i], [data-testid="volume-bar"], .volume-bar, .main-nowPlayingBar-volumeBar, .volume-bar__icon-button, [data-testid="volume-bar-toggle-mute-button"], [aria-label*="볼륨"], [aria-label*="olume"], [aria-label*="음소거"]';
   const onVolUi = (e) => { try { const t = e.target; return !!(t && t.closest && t.closest(VOLSEL)); } catch (x) { return false; } };
   document.addEventListener("pointerdown", (e) => { if (onVolUi(e)) { volDrag = true; userVolAt = Date.now(); } }, true);
   document.addEventListener("pointermove", () => { if (volDrag) userVolAt = Date.now(); }, true);
@@ -146,6 +146,23 @@
     log(`PC 볼륨 복원 ${Math.round(pcVolBefore * 100)}% (${why})`);
     savePcVol(null);
     return true;
+  }
+
+  // PC로 듣는 동안의 볼륨 기억. 스피커에서 PC로 돌아올 때나 Spotify를 켤 때 Spotify가 스피커 볼륨(예: 31%)을 PC에 남겨 두는데,
+  // 그 값을 PC 볼륨으로 외우면 다음부터 계속 그 크기로 줄어듦 → 직접 만지지 않았는데 스피커 볼륨과 같아졌으면 외우지 않고 원래대로 되돌림
+  let pcFixAt = 0;
+  function keepPcVol(lid, list) {
+    const cv = Spicetify.Player.getVolume();
+    if (typeof cv !== "number") return;
+    const near = (v) => typeof v === "number" && Math.abs(cv - v) < 0.02;
+    const byUser = volDrag || userVolAt > pcSince;
+    if (!byUser && [lastSpeakerVol, ...list.filter((d) => isSpeaker(d)).map((d) => d.volume)].some(near)) {
+      if (typeof lastPcVol !== "number" || near(lastPcVol) || Date.now() - pcFixAt < 3000) return;
+      pcFixAt = Date.now();
+      if (setVolIfActive(lid, lastPcVol)) log(`PC 볼륨이 스피커 볼륨(${Math.round(cv * 100)}%)으로 바뀌어 있음 → ${Math.round(lastPcVol * 100)}%로 되돌림`);
+      return;
+    }
+    rememberPcVol(cv);
   }
 
   // 셔플용 기록
@@ -933,7 +950,7 @@
         if (mode === "pc" && typeof pcVolBefore === "number" && userVolAt > pcSince) savePcVol(null);
         // 이전에 되돌리지 못한 PC 볼륨이 남아 있으면, PC가 2초 이상 확실히 재생 기기일 때 복원
         if (mode === "pc" && typeof pcVolBefore === "number") { if (Date.now() - pcSince > 2000) restorePcVol("PC 재생"); }
-        else if (mode === "pc" && Date.now() - pcSince > 2000 && isPcActiveNow()) rememberPcVol(Spicetify.Player.getVolume());
+        else if (mode === "pc" && Date.now() - pcSince > 2000 && isPcActiveNow()) keepPcVol(lid, list);
       }
     } catch (e) {
       console.warn(TAG, "tick 오류", e);
