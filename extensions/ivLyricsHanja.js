@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.8.0
+// VERSION: 1.8.1
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -11709,6 +11709,8 @@
     const plainWord = (t) => t.toLowerCase().replace(/[’`]/g, "'").replace(/^'|'$/g, "");
     const POS = { v: "verb", n: "noun", adj: "adjective", adv: "adverb", prep: "preposition", conj: "conjunction", pron: "pronoun", interj: "interjection", aux: "auxiliary", det: "determiner", "modal verb": "auxiliary", modal: "auxiliary", "auxiliary verb": "auxiliary", "phr v": "phrasal verb" };
     const POS_ALL = new Set([...Object.values(POS), "contraction", "idiom", "particle", "article", "number", "abbreviation"]);
+    const POS_SHORT = { verb: "V", noun: "N", adjective: "Adj", adverb: "Adv", preposition: "Prep", conjunction: "Conj", pronoun: "Pron", auxiliary: "Aux", interjection: "Int", determiner: "Det", "phrasal verb": "Phr V", article: "Art", number: "Num" };
+    const posShort = (pos) => POS_SHORT[pos] || "";
     // "verb: 마시다, *술을 마시다 / noun: 음료, 술" → 품사마다 뜻 목록. *이 이 가사에서 쓰인 뜻
     function readSenses(t) {
         const out = [];
@@ -12254,7 +12256,8 @@ Example (line before: There's an old man sitting next to me): 0: Makin' love to 
 .ivl-hanja.is-kana .hj-main > .hj-dim { white-space: normal; }
 .ivl-hanja.is-kana:has(.is-pos) { max-width: 460px; }
 .hj-row.is-pos { align-items: baseline; gap: 8px; }
-.hj-row.is-pos .hj-label { width: auto; min-width: 62px; font-size: 14px; font-weight: 600; }
+.hj-row.is-pos .hj-label { width: auto; }
+.hj-row.is-pos small { margin-right: 6px; font-size: 13px; font-weight: 700; color: var(--hj-dim); }
 .hj-row.is-pos .hj-read { font-size: 16px; font-weight: 500; }
 .hj-say2 { display: flex; align-items: center; gap: 6px; padding: 1px 7px; border: 0; border-radius: 7px; background: transparent; color: #fff; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .hj-say2:hover { background: rgba(255,255,255,.09); }
@@ -12439,20 +12442,24 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
             main.append(top);
             const d = el("div", "hj-dim"), bits = [];
             if (m.ipa || m.say) { const f = document.createDocumentFragment(); if (m.ipa) f.append(el("span", "", `/${m.ipa}/`, "en"), " "); f.append(m.say || ""); bits.push(f); }
+            const pos = posShort(m.senses?.[0]?.pos); // 이 가사에서 쓰인 품사
+            if (pos) bits.push(el("b", "hj-pos", pos, "en"));
             if (m.full) { const f = document.createDocumentFragment(); f.append("= ", el("b", "", m.full, "en")); bits.push(f); }
             if (m.base) { const f = document.createDocumentFragment(); f.append("기본형 ", el("b", "", m.base, "en")); bits.push(f); }
             bits.forEach((f, i) => { if (i) d.append(" · "); d.append(f); });
             if (bits.length) main.append(d);
             head.append(main, buttons(m.word.replace(/ … /g, " "), ["en-us", "en"]));
-            // 품사마다 한 줄. 이 가사에서 쓰인 뜻에 색칠
-            for (const q of m.senses || []) {
+            // 뜻은 한 줄에 모으고 이 가사에서 쓰인 뜻에 색칠. 다른 품사의 뜻은 앞에 품사를 작게 붙임
+            if (m.senses?.length) {
                 const row = el("div", "hj-row is-pos"), reads = el("span", "hj-reads");
-                for (const x of q.items) {
-                    const c = el("span", `hj-read${x.on ? " is-used" : ""}`, x.t);
+                m.senses.forEach((q, n) => q.items.forEach((x, k) => {
+                    const c = el("span", `hj-read${x.on ? " is-used" : ""}`);
+                    if (n && !k && posShort(q.pos)) c.append(el("small", "", posShort(q.pos)));
+                    c.append(x.t);
                     if (x.on) c.title = "이 가사에서 쓰인 뜻";
                     reads.append(c);
-                }
-                row.append(el("span", "hj-label", q.pos, "en"), reads);
+                }));
+                row.append(el("span", "hj-label", "뜻"), reads);
                 list.append(row);
             }
             if (m.phrase) { const f = el("div", "hj-foot"); f.append(el("b", "", m.phrase, "en"), ` · ${m.phraseKo}`); list.append(f); }

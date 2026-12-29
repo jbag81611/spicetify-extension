@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T06:41:40Z",
+  "updated": "2026-12-29T08:26:09Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -60,9 +60,9 @@
     {
       "file": "ivLyricsHanja.js",
       "name": "한자 정보",
-      "version": "1.8.0",
-      "notes": "영어 단어 품사별 여러 뜻 표시, 이어동사 한 덩어리로 묶기, 헷갈리는 문법 위주 설명",
-      "sha256": "70E99D67564158ED646F21E5C56DAAEE7356AC9C894C9B41C9EE82C1C471B33F"
+      "version": "1.8.1",
+      "notes": "영어 단어 품사를 V·N·Adj로 기본형 줄에 표시, 뜻은 한 줄로 정리",
+      "sha256": "E03A2124FDEBF70A90347BCA5E99E3C070411844B33E3E017D4F001625464BC4"
     },
     {
       "file": "ivLyricsHideCredits.js",
