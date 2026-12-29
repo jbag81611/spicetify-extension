@@ -1,7 +1,7 @@
 // NAME: ivLyrics Hanja
 // AUTHOR: 지훈
 // DESCRIPTION: ivLyrics 가사의 한자를 우클릭하면 훈음과 일본어·중국어 읽는 법을, 일본어 가나·영어 단어는 뜻을 보여줌
-// VERSION: 1.8.2
+// VERSION: 1.9.0
 //
 // 쓰는 법: ivLyrics 가사에서 한자 위에 마우스를 대고 우클릭.
 //  - 일본어 곡: 한자 하나면 그 글자, 단어(夜空)면 단어와 글자마다 훈음·훈독·음독. 색칠된 읽기가 이 가사에서 읽는 법.
@@ -12,6 +12,7 @@
 //    번역 줄에 마우스를 잠깐 대면 미리 물어보고, 창을 열면 다음 몇 줄도 미리 물어봄.
 //  - 중국어 곡: 단어(安靜)면 단어 뜻과 글자마다 훈음·광둥어·보통화, 한 글자면 그 글자만. 그 노래에 맞는 쪽에 색칠.
 //    틀렸으면 다른 쪽을 누르면 바뀌고 그 곡은 기억함.
+//  - 중국어 번역 줄 우클릭: 문장을 단어로 나눠 뜻을 붙이고, 그 뜻이 한자 훈음에서 어떻게 나오는지 풀어 줌.
 //  - 중국어 곡에서 ivLyrics 메뉴 → 변환 → "발음"을 켜면, 한자마다 바로 위에 발음(보통화 병음 / 광둥어 월병)을 붙임.
 //  - ivLyrics의 "우클릭하면 가사 복사"는 막음 (한자가 아닌 글자에서도 아무 일 없음). 이 확장을 끄면 원래대로 돌아옴.
 //  - 닫기: ✕, Esc, 바깥 클릭. 곡이 바뀌어도 닫힘.
@@ -12026,52 +12027,101 @@ Example (line before: There's an old man sitting next to me): 0: Makin' love to 
         }
         return out;
     }
+    // ----- 중국어 문장 풀이. 결과: { s: [[자리, 길이, 뜻], ...], p: [[단어 자리, 길이, 한자와 엮은 설명], ...], lit: 직역 }
+    const isChinese = (t) => (t.match(/[\u3400-\u9fff]/g) || []).length >= 2 && !KANA.test(t) && language(t) === "zh";
+    function sentencePrompt(lines, all) {
+        const i = all.indexOf(lines[0].text), j = all.indexOf(lines[lines.length - 1].text);
+        return `You explain Chinese song lyric lines (Mandarin or Cantonese) to a Korean who knows Korean 한자 훈음 (月 = 달 월) but no Chinese. Show how the meaning of each line comes out of its characters. No grammar terms.
+${songLine()}
+Line before: ${all[i - 1] || "-"}
+LINES TO EXPLAIN:
+${lines.map((l, n) => `${n}: ${l.text}${l.meaning ? `   (Korean: ${l.meaning})` : ""}`).join("\n")}
+Line after: ${(j >= 0 && all[j + 1]) || "-"}
+
+For every numbered line output, in order:
+1. One row of 3 strings for every word, dividing the WHOLE line into natural words: ["word exactly as written","Korean meaning in this line, max 10 characters","how the characters make that meaning, in Korean, max 34 characters"].
+Third string:
+- Put the characters in parentheses after the Korean they stand for: 月亮 = "밝게(亮) 빛나는 달(月)". Follow the real 훈 of the characters; when the meaning has drifted from them, say how it got there.
+- If Korean has the same 한자어, name it: 代表 = "우리말 '대표'와 같은 말, 대신해(代) 드러냄(表)". If the Korean word means something different, point that out: 愛人 = "우리말 '애인'과 달리 배우자도 뜻함".
+- Single character: how its 훈 is used here: 深 = "사랑이 깊다는 뜻". If the 훈 simply is the meaning (心 = 마음), write "그대로".
+- "" for words with nothing to explain from the characters: pronouns, 的 了 著 嗎 啊 是 在 and other particles, names, plain numbers.
+- Do not repeat the second string alone. Do not invent false etymology.
+2. Then one row of 2 strings: ["=","word-for-word Korean rendering of the whole line in natural Korean order, max 40 characters"].
+Telegraphic Korean notes in the third string: end with a noun or a stem (no ~예요, ~습니다).
+
+Output compact JSON only: {"l":[[line number,[rows]],...]}
+Example: 0: 月亮代表我的心 -> {"l":[[0,[["月亮","달","밝게(亮) 빛나는 달(月)"],["代表","나타내다","우리말 '대표'와 같은 말, 대신해(代) 드러냄(表)"],["我的","나의",""],["心","마음","그대로"],["=","달이 내 마음을 나타낸다"]]]]}`;
+    }
+    function readSentence(text, rows, done) {
+        const out = { s: [], p: [], lit: "" }, seen = new Set();
+        let pos = 0;
+        for (const v of (Array.isArray(rows) ? rows : []).filter((q) => Array.isArray(q) && q.every((x) => typeof x === "string"))) {
+            const word = v[0].trim(), mean = String(v[1] || "").trim().slice(0, 40);
+            if (word === "=") { out.lit = String(v[1] || "").trim().slice(0, 100); continue; }
+            const at = HAN.test(word) ? text.indexOf(word, pos) : -1;
+            if (v.length < 3 || at < 0) continue;
+            pos = at + word.length;
+            out.s.push([at, word.length, mean]);
+            const note = v[2].trim().slice(0, 90);
+            if (note && !seen.has(word)) { seen.add(word); out.p.push([at, word.length, note]); }
+        }
+        if (!out.s.length) return null;
+        if (done) { const key = `zh|${text}`; known.set(key, { ...known.get(key), z1: out }); saveAi(); }
+        return out;
+    }
+    // 번역 줄을 눌렀을 때의 설명: 영어는 문법, 중국어는 한자 풀이
+    const STUDY = {
+        en: { key: "g8", prompt: grammarPrompt, read: readGrammar, re: LATIN, fits: isEnglish, name: "문법" },
+        zh: { key: "z1", prompt: sentencePrompt, read: readSentence, re: HAN, fits: isChinese, name: "문장 풀이" },
+    };
+    const studied = (lang, text) => known.get(`${lang}|${text}`)?.[STUDY[lang].key];
     // 답에서 n번째 줄의 묶음들. 한 줄만 물었을 때는 줄 번호를 빼먹은 답도 받음
     const answerRows = (l, n, only) => (l || []).find((x) => Number(x?.[0]) === n && Array.isArray(x[1]))?.[1] || (only && typeof l?.[0]?.[0] === "string" ? l : null);
     const studying = new Map(); // 가사 줄 → { work, part, show }
-    function askGrammar(text, meaning, show) {
-        const had = known.get(`en|${text}`)?.g8;
+    function askStudy(lang, text, meaning, show) {
+        const id = `${lang}|${text}`;
+        const had = studied(lang, text);
         if (had) return Promise.resolve(had);
-        const now = studying.get(text);
+        const now = studying.get(id);
         // 여러 줄을 묶어 미리 묻는 중인 줄을 눌렀으면 기다리지 않고 그 줄만 바로 물어봄
         if (now && !(now.batch && show)) { if (show) { now.show = show; if (now.part) show(now.part); } return now.work; }
         const job = { show, part: null };
-        studying.set(text, job);
-        job.work = studyLine(text, meaning, (part) => { job.part = part; job.show?.(part); }).finally(() => { if (studying.get(text) === job) studying.delete(text); });
+        studying.set(id, job);
+        job.work = studyLine(lang, text, meaning, (part) => { job.part = part; job.show?.(part); }).finally(() => { if (studying.get(id) === job) studying.delete(id); });
         return job.work;
     }
-    async function studyLine(text, meaning, onPart) {
-        const prompt = grammarPrompt([{ text, meaning }], linesOnScreen(LATIN));
+    async function studyLine(lang, text, meaning, onPart) {
+        const { read, re, name } = STUDY[lang], prompt = STUDY[lang].prompt([{ text, meaning }], linesOnScreen(re));
         if (gemini()) {
             try {
-                const json = await askGemini(prompt, 20000, "문법 설명", true, (soFar) => { const part = readGrammar(text, answerRows(readRows(soFar).l, 0, true)); if (part) onPart(part); });
-                const out = readGrammar(text, answerRows(json.l, 0, true), true);
+                const json = await askGemini(prompt, 20000, name, true, (soFar) => { const part = read(text, answerRows(readRows(soFar).l, 0, true)); if (part) onPart(part); });
+                const out = read(text, answerRows(json.l, 0, true), true);
                 if (out) return out;
             } catch (e) { /* 다른 AI에게 */ }
         }
         const mgr = window.AIAddonManager;
         for (const addon of providers()) {
             try {
-                const params = { lines: [text], characterPronunciationPrompt: prompt, lang: "en", sourceLang: "en" };
+                const params = { lines: [text], characterPronunciationPrompt: prompt, lang, sourceLang: lang };
                 const res = typeof mgr._callProvider === "function" ? await mgr._callProvider(addon, "generateCharacterPronunciation", params) : await addon.generateCharacterPronunciation(params);
-                const out = readGrammar(text, answerRows(res?.l || res?.lines, 0, true), true);
+                const out = read(text, answerRows(res?.l || res?.lines, 0, true), true);
                 if (out) return out;
             } catch (e) { console.warn(LOG, addon.id, "실패:", e?.message || e); }
         }
         return null;
     }
     // 다음 줄들을 한 번에 미리 물어봄 (요청은 한 번만)
-    async function studyNext(text) {
+    async function studyNext(lang, text) {
         if (!gemini()) return;
-        const all = linesOnScreen(LATIN), from = all.indexOf(text);
-        const lines = all.slice(from + 1, from + 7).filter((t) => isEnglish(t) && !known.get(`en|${t}`)?.g8 && !studying.has(t)).slice(0, 5);
+        const { read, re, fits, prompt, name } = STUDY[lang], all = linesOnScreen(re), from = all.indexOf(text);
+        const lines = all.slice(from + 1, from + 7).filter((t) => fits(t) && !studied(lang, t) && !studying.has(`${lang}|${t}`)).slice(0, 5);
         if (from < 0 || !lines.length) return;
-        const work = askGemini(grammarPrompt(lines.map((t) => ({ text: t })), all), 25000, `문법 ${lines.length}줄 미리 찾기`, true).catch(() => null);
+        const work = askGemini(prompt(lines.map((t) => ({ text: t })), all), 25000, `${name} ${lines.length}줄 미리 찾기`, true).catch(() => null);
         lines.forEach((t, n) => {
-            const job = { batch: true };
-            studying.set(t, job);
-            job.work = work.then((json) => (known.get(`en|${t}`)?.g8 || readGrammar(t, answerRows(json?.l, n, lines.length === 1), true)))
-                .finally(() => { if (studying.get(t) === job) studying.delete(t); });
+            const job = { batch: true }, id = `${lang}|${t}`;
+            studying.set(id, job);
+            job.work = work.then((json) => (studied(lang, t) || read(t, answerRows(json?.l, n, lines.length === 1), true)))
+                .finally(() => { if (studying.get(id) === job) studying.delete(id); });
         });
     }
 
@@ -12284,6 +12334,13 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
 .hj-parse .t { font-size: 20px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .hj-parse .t u { text-decoration: none; border-bottom: 2.5px solid var(--c, rgba(255,255,255,.35)); padding-bottom: 1px; -webkit-box-decoration-break: clone; }
 .hj-parse small { margin-top: 3px; min-height: 1.3em; font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--c, var(--hj-dim)); }
+.hj-parse.is-zh .t { font-size: 24px; }
+.hj-parse.is-zh small { font-weight: 500; color: rgba(255,255,255,.85); }
+.hj-tag { margin-right: 6px; padding: 1px 7px; border-radius: 6px; font-size: 12px; background: rgba(255,255,255,.14); color: #fff; }
+.hj-rules.is-two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+.hj-huns { margin-left: 8px; font-size: 13.5px; color: var(--hj-dim); }
+.hj-huns > span { display: inline-block; margin-right: 9px; }
+.hj-huns b { font-size: 14px; font-weight: 500; color: inherit; }
 .hj-rule { padding: 9px 8px; margin: 0 -8px; border-top: 1px solid rgba(255,255,255,.11); }
 .hj-rule:hover { background: rgba(255,255,255,.07); }
 .hj-rule b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
@@ -12383,6 +12440,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         bits.forEach((b, i) => { if (i) d.append(" · "); d.append(b); });
         return d;
     }
+    const plainKo = (t) => String(t || "").replace(/[^가-힣]/g, "");
     function render() {
         const { box, model: m, lang, wait } = pop;
         box.textContent = "";
@@ -12392,7 +12450,47 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const zh = langOf.simplified ? "zh-Hans" : "zh-Hant", glyph = lang === "ja" ? "ja" : lang === "zh" ? zh : "ko";
         const head = el("div", "hj-head"), main = el("div", "hj-main"), list = el("div", "hj-list");
         const waiting = () => el("span", "hj-wait", "뜻 찾는 중…");
-        if (m.grammar) {
+        // 마우스를 대면 가사에서 그 부분만 표시
+        const spotlight = (n, from, len) => {
+            n.addEventListener("pointerenter", () => { if (pop) pop.focus = { from, len }; });
+            n.addEventListener("pointerleave", () => { if (pop) pop.focus = null; });
+        };
+        if (m.grammar && lang === "zh") {
+            if (m.points) {
+                const parse = el("div", "hj-parse is-zh");
+                for (const [at, len, mean] of m.points.s) {
+                    const c = el("span"), t = el("span", "t", "", zh);
+                    t.append(el("u", "", m.text.slice(at, at + len)));
+                    c.append(t, el("small", "", mean));
+                    spotlight(c, at, len);
+                    parse.append(c);
+                }
+                main.append(parse);
+            } else main.append(el("div", "hj-line", m.text, zh));
+            if (m.meaning) main.append(el("div", "hj-dim", m.meaning));
+            if (m.points?.lit && plainKo(m.points.lit) !== plainKo(m.meaning)) { const d = el("div", "hj-dim"); d.append(el("span", "hj-tag", "직역"), m.points.lit); main.append(d); }
+            head.append(main, buttons(m.text, pop.say === "yue" ? ["zh-hk", "yue"] : ["zh-cn", "zh-tw", "cmn"]));
+            if (!m.points) list.append(el("div", "hj-foot", wait ? "한자를 풀어 보는 중…" : "설명을 가져오지 못했어요. 잠시 뒤에 다시 눌러 주세요."));
+            else if (!m.points.p.length && !wait) list.append(el("div", "hj-foot", "한자로 따로 풀 만한 단어가 없는 문장이에요."));
+            const grid = el("div", `hj-rules${(m.points?.p.length || 0) > 3 ? " is-two" : ""}`);
+            for (const [at, len, note] of m.points?.p || []) {
+                const row = el("div", "hj-rule"), word = m.text.slice(at, at + len), huns = el("span", "hj-huns");
+                for (const ch of new Set(word)) {
+                    const hun = HAN.test(ch) ? korean(ch, "zh").hun : "";
+                    if (!hun) continue;
+                    const one = el("span");
+                    if ([...word].length > 1) one.append(el("b", "", ch, zh), " ");
+                    one.append(hun);
+                    huns.append(one);
+                }
+                row.append(el("b", "", word, zh), huns);
+                // "마음 심 그대로"처럼 훈음을 되풀이하는 말은 뺌
+                if ([...word].length > 1 || plainKo(note).replace("그대로", "").replace(plainKo(huns.textContent), "")) row.append(el("p", "", note));
+                spotlight(row, at, len);
+                grid.append(row);
+            }
+            list.append(grid);
+        } else if (m.grammar) {
             // 문장 성분: 표현마다 밑줄과 이름. 사이에 남은 말은 이름 없이 그대로
             if (m.points?.s?.length) {
                 const parse = el("div", "hj-parse");
@@ -12787,12 +12885,12 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
     const langFor = (hit) => { if (LATIN.test(hit.ch)) return "en"; const l = language(hit.text); return l === "ko" && !HAN.test(hit.ch) ? "ja" : l; };
 
     async function open(hit, grammar) {
-        const lang = grammar ? "en" : langFor(hit);
+        const lang = grammar?.lang || langFor(hit);
         close();
         if (!grammar) settle(hit, lang);
         const box = el("section", "ivl-hanja");
         box.setAttribute("role", "dialog");
-        box.setAttribute("aria-label", grammar ? "문법 설명" : HAN.test(hit.ch) ? "한자 정보" : "단어 정보");
+        box.setAttribute("aria-label", grammar ? (lang === "zh" ? "문장 풀이" : "문법 설명") : HAN.test(hit.ch) ? "한자 정보" : "단어 정보");
         paint(box, accent.uri === uri() ? accent : { h: 0, s: 0 });
         // 가사와 같은 글꼴: 단어는 가사 글꼴, 한글 설명은 번역 줄 글꼴
         const look = getComputedStyle(hit.range.startContainer.parentElement), sub = hit.root.closest("[class*='LyricsLine']")?.querySelector("[class*='LyricsLine-translation']");
@@ -12804,13 +12902,13 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         const my = pop = { box, hit, row: rowOf(hit.root), grammar, focus: null, lang, zoom, uri: uri(), say: lang === "zh" ? dialect(hit.text) : "", wait: false, word: { from: hit.at, len: 1 }, anchor: { x: 0, top: 0, bottom: 0, l: 0, r: 0 } };
         (document.fullscreenElement || document.body).append(box);
         if (grammar) {
-            const had = known.get(`en|${hit.text}`)?.g8;
+            const had = studied(lang, hit.text);
             my.wait = !had;
             setModel(had);
             wake();
             if (accent.uri !== uri()) readAccent().then((a) => { if (pop === my) paint(box, a); });
-            const work = askGrammar(hit.text, grammar.meaning, (part) => { if (pop === my && my.wait) setModel(part); });
-            studyNext(hit.text);
+            const work = askStudy(lang, hit.text, grammar.meaning, (part) => { if (pop === my && my.wait) setModel(part); });
+            studyNext(lang, hit.text);
             if (had) return;
             const points = await work;
             if (pop !== my) return;
@@ -12846,17 +12944,18 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         drawBoxes("pick", null);
     }
 
-    // 영어 문장의 한국어 번역 줄 → { 번역 칸, 원문 }
+    // 영어·중국어 문장의 한국어 번역 줄 → { 언어, 번역 칸, 원문 }
     function translationAt(el2) {
         const sub = el2?.closest?.("[class*='LyricsLine-translation'], .hj-held-rt-line");
         const row = sub?.closest(".lyrics-lyricsContainer-LyricsLine, .hj-held-LyricsLine");
         if (!row) return null;
         const root = row.classList.contains("hj-held-LyricsLine") ? row.querySelector("p") : mainIn(row), nodes = root ? textNodes(root) : [], text = nodes.map((n) => n.data).join("");
-        if (!isEnglish(text)) return null;
-        const at = text.search(LATIN);
+        const lang = Object.keys(STUDY).find((k) => STUDY[k].fits(text));
+        if (!lang) return null;
+        const re = STUDY[lang].re, at = text.search(re);
         let node = nodes[0];
-        for (const n of nodes) if (LATIN.test(n.data)) { node = n; break; }
-        return { sub, meaning: sub.textContent.trim(), hit: { root, text, at, ch: text[at], range: rangeOf(node, Math.max(0, node.data.search(LATIN))) } };
+        for (const n of nodes) if (re.test(n.data)) { node = n; break; }
+        return { lang, sub, meaning: sub.textContent.trim(), hit: { root, text, at, ch: text[at], range: rangeOf(node, Math.max(0, node.data.search(re))) } };
     }
 
     // ---------- 마우스 ----------
@@ -12868,7 +12967,7 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
         e.preventDefault();
         e.stopImmediatePropagation(); // ivLyrics의 "가사 복사"를 막음 (번역·발음 줄 포함)
         const tr = translationAt(el);
-        if (tr) { hover = null; open(tr.hit, { meaning: tr.meaning }).catch((err) => console.warn(LOG, err)); return; }
+        if (tr) { hover = null; open(tr.hit, { lang: tr.lang, meaning: tr.meaning }).catch((err) => console.warn(LOG, err)); return; }
         const hit = charAt(e);
         if (!hit) return;
         hover = null;
@@ -12886,14 +12985,14 @@ body[data-hj-py] ${PAGE_CSS} .lyrics-lyricsContainer-LyricsLine-phonetic { displ
             raf = 0;
             const near = e.target?.closest?.(LINE);
             const tr = near ? translationAt(e.target) : null;
-            if (tr) { // 문법 설명을 볼 수 있는 번역 줄
+            if (tr) { // 문장 설명을 볼 수 있는 번역 줄
                 const k = `번역|${tr.hit.text}`;
                 if (k === lastHover) return;
                 lastHover = k;
                 clearTimeout(warmTimer);
                 hover = { root: tr.sub, text: tr.sub.textContent, at: 0, lang: "", whole: true };
                 wake();
-                if (gemini()) warmTimer = setTimeout(() => askGrammar(tr.hit.text, tr.meaning).catch(() => {}), 150); // 번역 줄에 잠깐 멈추면 미리 물어봄
+                if (gemini()) warmTimer = setTimeout(() => askStudy(tr.lang, tr.hit.text, tr.meaning).catch(() => {}), 150); // 번역 줄에 잠깐 멈추면 미리 물어봄
                 return;
             }
             const hit = near ? charAt(e) : null, key = hit ? `${hit.text}|${hit.at}` : "";
