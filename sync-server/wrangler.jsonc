@@ -1,0 +1,12 @@
+{
+  // Cloudflare 대시보드에서 이 저장소를 불러올 때 Root directory를 sync-server로 지정
+  // 비밀 값(대시보드 Settings > Variables and Secrets): DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET
+  "name": "jihoon-lyrics-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "keep_vars": true,
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }]
+}
