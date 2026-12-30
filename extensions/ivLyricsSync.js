@@ -1,7 +1,7 @@
 // NAME: ivLyrics My Sync
 // AUTHOR: 지훈
 // DESCRIPTION: 디스코드로 로그인하면 ivLyrics 설정과 곡별 싱크를 PC와 폰에서 자동으로 똑같이 맞춤
-// VERSION: 1.1.0
+// VERSION: 1.2.0
 //
 // 무엇을 맞추나
 //  - PC끼리: ivLyrics "설정 내보내기"에 들어가는 것 전부 (글꼴 크기, 배경 블러, 프리셋, 불러온 가사 등)
@@ -445,6 +445,7 @@
     if (phone) return;
     const style = document.createElement("style");
     style.textContent = `
+#ivLyrics-config-container [data-section-key="about-account"],#ivLyrics-config-container [data-section-key="cloud-sync"]{display:none!important}
 .ivl-sync-back{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:rgba(0,0,0,.6)}
 .ivl-sync{box-sizing:border-box;width:min(420px,calc(100vw - 32px));padding:24px;border-radius:12px;background:var(--spice-card,#282828);color:var(--spice-text,#fff);font-size:14px;line-height:1.55;word-break:keep-all}
 .ivl-sync h2{margin:0 0 8px;font-size:20px;font-weight:700}.ivl-sync p{margin:0 0 12px;color:var(--spice-subtext,#b3b3b3)}
@@ -498,8 +499,8 @@
         if (!row.contains(document.activeElement)) row.querySelector("button").focus();
     }
 
-    // ---------- ivLyrics 설정 → 정보 탭, "계정 연동" 바로 아래 칸 ----------
-    // "계정 연동"은 ivLyrics 기여자 계정이라 내 동기화와 다름. 헷갈리지 않게 따로 보여 줌
+    // ---------- ivLyrics 설정 → 정보 탭 맨 위 칸 ----------
+    // 헷갈리지 않게 ivLyrics의 "계정 연동"(정보)과 "클라우드 동기화"(고급) 칸은 아래 스타일로 숨김. 로그아웃하거나 지우지는 않음
     let card = null;
     function placeCard() {
         const account = document.querySelector('[data-section-key="about-account"]');

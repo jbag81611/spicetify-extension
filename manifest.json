@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30T19:09:46Z",
+  "updated": "2026-12-30T19:19:33Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -88,9 +88,9 @@
     {
       "file": "ivLyricsSync.js",
       "name": "내 동기화",
-      "version": "1.1.0",
-      "notes": "연동 상태를 ivLyrics 설정의 계정 연동 바로 아래에서 확인 (연동 중입니다 / Discord 계정으로 연동하세요)",
-      "sha256": "9977E44633D2E859C8FFCA5088A19592EAC8AE4BA570EFE9284A445614A22720"
+      "version": "1.2.0",
+      "notes": "ivLyrics 설정에서 원래 있던 계정 연동·클라우드 동기화 칸을 숨기고 내 동기화만 보임",
+      "sha256": "EF9F6A5FC4EDC00EF41AF6F12DE1F8E7B5C00D0E83632D79F9F6A9855583D590"
     },
     {
       "file": "localcast.js",

@@ -89,7 +89,7 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
 
     // ---------- 로그인 ----------
     home() {
-        if (!this.env.DISCORD_CLIENT_ID || !this.env.DISCORD_CLIENT_SECRET) return page("설정이 더 필요해요", "<p>Cloudflare 설정에 DISCORD_CLIENT_ID와 DISCORD_CLIENT_SECRET을 넣어 주세요.</p>");
+        if (!this.env.DISCORD_CLIENT_ID || !this.env.DISCORD_CLIENT_SECRET) return page("설정이 더 필요해요", `<p>서버가 아직 못 받은 값: ${["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"].filter((k) => !this.env[k]).join(", ")}</p><p>Cloudflare의 Settings에서 <b>Build 칸이 아니라 위쪽의 Variables and Secrets</b>에 넣고 Deploy를 눌러 주세요.</p>`);
         return page("동기화 서버가 켜져 있어요", this.meta("owner")
             ? "<p>주인이 정해져 있어서 그 디스코드 계정으로만 로그인할 수 있어요. 로그인은 PC나 폰의 '내 동기화'에서 해요.</p>"
             : "<p>아직 주인이 없어요. PC나 폰의 '내 동기화'에서 처음 로그인한 디스코드 계정이 주인이 돼요.</p>");
