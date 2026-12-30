@@ -125,7 +125,8 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
         if (!/^\d{5,25}$/.test(user.id || "")) return sorry("디스코드 계정을 읽지 못했어요.", 502);
         const owner = this.meta("owner");
         if (owner && owner !== user.id) return sorry("이 서버의 주인이 아닌 디스코드 계정이에요.", 403);
-        const ticket = random(), name = user.global_name || user.username || "";
+        const ticket = random(), name = String(user.global_name || user.username || "").slice(0, 40);
+        this.setMeta(`name:${user.id}`, name); // PC와 폰에 "누구로 연동 중"인지 보여 주려고
         this.sql.exec("UPDATE logins SET ticket = ? WHERE state = ?", await sha256(`${ticket}:${user.id}`), state);
         return page("이 기기를 연결할까요?", `<p>${escape(name)} 님, <b>${escape(row.device)}</b>에 보이는 번호가 아래와 같을 때만 허용하세요.</p><div class="code">${codeOf(row.challenge)}</div>
 <form method="post" action="/approve"><input type="hidden" name="state" value="${state}"><input type="hidden" name="ticket" value="${ticket}"><input type="hidden" name="user" value="${user.id}"><button>번호가 같아요, 허용</button></form>${owner ? "" : "<p style=\"margin-top:16px\">첫 로그인이라 이 계정이 서버의 주인이 돼요.</p>"}`);
@@ -188,7 +189,7 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
             rev = row.rev;
         }
         if (!more) rev = Math.max(rev, Number(this.meta("rev") || 0));
-        return json({ rev, items: out, more });
+        return json({ rev, items: out, more, who: this.meta(`name:${this.meta("owner")}`) || "" });
     }
 }
 class Bad extends Error {}

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-30T19:00:09Z",
+  "updated": "2026-12-30T19:09:46Z",
   "extensions": [
     {
       "file": "connectKeeper.js",
@@ -88,9 +88,9 @@
     {
       "file": "ivLyricsSync.js",
       "name": "내 동기화",
-      "version": "1.0.0",
-      "notes": "디스코드로 로그인하면 ivLyrics 설정과 곡별 싱크를 PC와 폰에서 자동으로 맞춤 (프로필 메뉴 → 내 동기화)",
-      "sha256": "4FBC792FD10FAD82F71E193BFE94FD6885878D190564A687BBD7B8241EE01D5B"
+      "version": "1.1.0",
+      "notes": "연동 상태를 ivLyrics 설정의 계정 연동 바로 아래에서 확인 (연동 중입니다 / Discord 계정으로 연동하세요)",
+      "sha256": "9977E44633D2E859C8FFCA5088A19592EAC8AE4BA570EFE9284A445614A22720"
     },
     {
       "file": "localcast.js",

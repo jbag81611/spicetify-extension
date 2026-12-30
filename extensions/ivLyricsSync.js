@@ -1,7 +1,7 @@
 // NAME: ivLyrics My Sync
 // AUTHOR: 지훈
 // DESCRIPTION: 디스코드로 로그인하면 ivLyrics 설정과 곡별 싱크를 PC와 폰에서 자동으로 똑같이 맞춤
-// VERSION: 1.0.0
+// VERSION: 1.1.0
 //
 // 무엇을 맞추나
 //  - PC끼리: ivLyrics "설정 내보내기"에 들어가는 것 전부 (글꼴 크기, 배경 블러, 프리셋, 불러온 가사 등)
@@ -13,7 +13,7 @@
 //  가사 몇 줄이 "실제로 불리는 시각"을 저장해 두고, 받는 쪽이 자기 가사와 비교해 숫자를 다시 구합니다.
 //
 // 저장하는 곳: 지훈의 Cloudflare 서버 (sync-server 폴더). 주인의 디스코드 계정만 로그인할 수 있습니다.
-// 여는 곳: PC는 프로필 메뉴 → "내 동기화", 폰은 설정 → 고급 → "확장 관리와 업데이트"
+// 여는 곳: PC는 ivLyrics 설정 → 정보 탭의 "내 동기화" 칸이나 프로필 메뉴 → "내 동기화", 폰은 설정 → 고급 → "확장 관리와 업데이트"
 
 (function ivLyricsSync() {
     const SERVER = "https://jihoon-lyrics-sync.jbag81611.workers.dev";
@@ -25,7 +25,7 @@
     const phone = window.__jihoonPhone || null;
     const LOG = "[내 동기화]";
     const EVERY = 60_000; // 다른 기기에서 바뀐 것을 확인하는 간격
-    const K = { token: "jihoon-sync:token", since: "jihoon-sync:since", shadow: "jihoon-sync:shadow", songs: "jihoon-sync:songs" };
+    const K = { token: "jihoon-sync:token", since: "jihoon-sync:since", shadow: "jihoon-sync:shadow", songs: "jihoon-sync:songs", last: "jihoon-sync:last", who: "jihoon-sync:who" };
     const readJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
     const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn(LOG, e); } };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,8 +44,16 @@
 
     // ---------- 서버 ----------
     let token = localStorage.getItem(K.token) || "";
-    let status = token ? "연결됨" : "로그인하지 않음", code = "", lastSync = 0, paint = () => {};
-    const say = (text) => { if (status !== text) { status = text; paint(); } };
+    let note = "", code = "", lastSync = 0, paint = () => {}; // note: 문제가 있거나 로그인하는 중일 때만 채움
+    const say = (text) => { if (note !== text) { note = text; paint(); } };
+    // 연동 상태를 보여 주는 말. PC의 칸과 창, 폰이 모두 이것을 씀
+    const headline = () => (token ? "연동 중입니다" : "Discord 계정으로 연동하세요");
+    function detail() {
+        if (!token) return note;
+        const at = Number(localStorage.getItem(K.last)) || 0, today = new Date().toDateString() === new Date(at).toDateString();
+        const when = at ? `마지막 동기화 ${new Date(at).toLocaleString("ko-KR", today ? { hour: "numeric", minute: "2-digit" } : { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}` : note ? "" : "아직 맞춘 적 없음";
+        return [when, note].filter(Boolean).join(" · ");
+    }
     async function call(method, path, body) {
         const res = await fetch(SERVER + path, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
         if (res.status === 401 && token) { forget(); say("로그인이 풀렸어요. 다시 로그인해 주세요."); throw new Error("로그인 필요"); }
@@ -77,8 +85,8 @@
                 token = got.token;
                 localStorage.setItem(K.token, token);
                 code = "";
-                say("연결했어요. 처음 맞추는 중이에요.");
-                Spicetify.showNotification?.("내 동기화에 로그인했어요.");
+                say("처음 맞추는 중이에요.");
+                Spicetify.showNotification?.("내 동기화를 연동했어요.");
                 current = null;
                 sync();
                 return;
@@ -91,7 +99,7 @@
         try { if (token) await call("POST", "/logout", {}); } catch (e) { /* 서버에 못 알려도 이 기기에서는 나감 */ }
         forget();
         code = "";
-        say("로그인하지 않음");
+        say("");
         paint();
     }
     function openUrl(url) {
@@ -254,7 +262,7 @@
             const first = localStorage.getItem(K.since) == null;
             const shadow = readJson(K.shadow, {});
             let since = readJson(K.since, 0), local = await device.read(), incoming = {};
-            for (let more = true; more;) { const r = await call("POST", "/sync", { since }); Object.assign(incoming, r.items); since = r.rev; more = r.more; }
+            for (let more = true; more;) { const r = await call("POST", "/sync", { since }); Object.assign(incoming, r.items); since = r.rev; more = r.more; if (r.who) localStorage.setItem(K.who, r.who); }
             const apply = {};
             for (const [k, v] of Object.entries(incoming)) {
                 if (!k.startsWith("s:") && !k.startsWith(device.prefix)) continue;
@@ -287,7 +295,8 @@
             writeJson(K.shadow, shadow);
             writeJson(K.since, since);
             lastSync = Date.now();
-            say("연결됨");
+            localStorage.setItem(K.last, String(lastSync));
+            say("");
             paint();
             device.done();
         } catch (e) {
@@ -428,7 +437,8 @@
     document.addEventListener("visibilitychange", back);
     setTimeout(function wait() { if (token && !lastSync && !device.ready()) setTimeout(wait, 2000); else if (token && !lastSync) sync(); }, 7000);
 
-    const view = () => ({ on: !!token, code, text: status, last: lastSync });
+    const who = () => (token ? localStorage.getItem(K.who) || "" : "");
+    const view = () => ({ on: !!token, code, text: token ? [headline(), who(), detail()].filter(Boolean).join(" · ") : note || headline(), last: lastSync });
     window.__ivlSync = { login, logout, sync, songTick, view, offsetFrom, sung, toLines, isPrivate, press: () => (token ? sync() : login()) };
 
     // ---------- PC 창 (폰은 앱의 확장 관리에 보임) ----------
@@ -441,6 +451,13 @@
 .ivl-sync .now{color:var(--spice-text,#fff)}.ivl-sync .code{margin:4px 0 12px;font-size:36px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
 .ivl-sync .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .ivl-sync button{min-height:36px;padding:0 16px;border:0;border-radius:999px;font:inherit;font-weight:700;cursor:pointer;color:var(--spice-text,#fff);background:rgba(var(--spice-rgb-text,255,255,255),.12)}
+.ivl-sync-card .in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:16px;word-break:keep-all}
+.ivl-sync-card .txt{flex:1 1 260px;min-width:0}.ivl-sync-card .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px}
+.ivl-sync-card .badge{padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;color:var(--text-3,#a7a7a7);background:rgba(128,128,128,.18)}
+.ivl-sync-card[data-on="true"] .badge{color:var(--ok,#1ed760);background:var(--ok-soft,rgba(30,215,96,.15))}
+.ivl-sync-card .txt p{margin:4px 0 0;font-size:12.5px;line-height:1.55;color:var(--text-3,#a7a7a7)}
+.ivl-sync-card .code{margin:8px 0 0;font-size:28px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.ivl-sync-card .btns{display:flex;flex-wrap:wrap;gap:8px}
 .ivl-sync button.main{color:#000;background:var(--spice-button,#1ed760)}.ivl-sync button:focus-visible{outline:2px solid var(--spice-text,#fff);outline-offset:2px}`;
     document.head.appendChild(style);
     let box = null, returnTo = null;
@@ -457,17 +474,18 @@
         box = document.createElement("div");
         box.className = "ivl-sync-back";
         box.innerHTML = `<section class="ivl-sync" role="dialog" aria-modal="true" aria-label="내 동기화"><h2>내 동기화</h2>
-<p>ivLyrics 설정과 곡별 싱크를 PC와 폰에서 똑같이 맞춰요. API 키는 올리지 않아요.</p><p class="now" role="status"></p><div class="code" hidden></div><p class="hint" hidden>브라우저에 보이는 번호가 이 번호와 같을 때만 허용하세요.</p><div class="row"></div></section>`;
+<p>ivLyrics 설정과 곡별 싱크를 PC와 폰에서 똑같이 맞춰요. API 키는 올리지 않아요.</p><p class="now" role="status"></p><p class="more"></p><div class="code" hidden></div><p class="hint" hidden>브라우저에 보이는 번호가 이 번호와 같을 때만 허용하세요.</p><div class="row"></div></section>`;
         box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
         document.body.append(box);
         window.addEventListener("keydown", onKey, true);
         paint();
         box.querySelector("button")?.focus();
     }
-    paint = () => {
+    function paintBox() {
         if (!box) return;
         const mode = token ? "on" : code ? "wait" : "off", row = box.querySelector(".row");
-        box.querySelector(".now").textContent = token && lastSync ? `${status} · 마지막으로 맞춘 시각 ${new Date(lastSync).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}` : status;
+        box.querySelector(".now").textContent = [headline(), who()].filter(Boolean).join(" · ");
+        box.querySelector(".more").textContent = detail();
         box.querySelector(".code").textContent = code;
         box.querySelector(".code").hidden = box.querySelector(".hint").hidden = mode !== "wait";
         if (row.dataset.mode === mode) return;
@@ -478,7 +496,45 @@
         else add(mode === "wait" ? "브라우저 다시 열기" : "디스코드로 로그인", login, true);
         add("닫기", close);
         if (!row.contains(document.activeElement)) row.querySelector("button").focus();
-    };
+    }
+
+    // ---------- ivLyrics 설정 → 정보 탭, "계정 연동" 바로 아래 칸 ----------
+    // "계정 연동"은 ivLyrics 기여자 계정이라 내 동기화와 다름. 헷갈리지 않게 따로 보여 줌
+    let card = null;
+    function placeCard() {
+        const account = document.querySelector('[data-section-key="about-account"]');
+        if (!account) { card = null; return; }
+        if (card?.isConnected && card.previousElementSibling === account) return;
+        card?.remove();
+        card = document.createElement("section");
+        card.className = "settings-section ivl-sync-card";
+        card.dataset.sectionKey = "jihoon-sync";
+        card.innerHTML = `<div class="section-title" data-setting-key="jihoon-sync"><div class="section-title-content"><div class="section-text"><h3>내 동기화</h3><p class="head" role="status"></p></div></div></div>
+<div class="settings-section-body"><div class="settings-group"><div class="in"><div class="txt"><div class="top"><b></b><span class="badge"></span></div><p class="more"></p><div class="code" hidden></div><p class="hint" hidden>브라우저에 보이는 번호가 이 번호와 같을 때만 허용하세요.</p></div><div class="btns"></div></div></div></div>`;
+        account.after(card);
+        paintCard();
+    }
+    function paintCard() {
+        if (!card?.isConnected) return;
+        const mode = token ? "on" : code ? "wait" : "off", $ = (s) => card.querySelector(s), set = (s, t) => { if ($(s).textContent !== t) $(s).textContent = t; };
+        set(".head", headline());
+        set("b", token ? who() || "연동된 계정" : "연동된 계정이 없어요");
+        set(".badge", token ? "연동됨" : "연동 안 됨");
+        set(".more", detail() || "ivLyrics 설정과 곡별 싱크를 PC와 폰에서 똑같이 맞춰요.");
+        set(".code", code);
+        $(".code").hidden = $(".hint").hidden = mode !== "wait";
+        card.dataset.on = String(!!token);
+        const box = $(".btns");
+        if (box.dataset.mode === mode) return;
+        box.dataset.mode = mode;
+        box.textContent = "";
+        const add = (label, run, main) => { const b = document.createElement("button"); b.type = "button"; b.className = `btn${main ? " btn-primary" : ""}`; b.textContent = label; b.addEventListener("click", run); box.append(b); };
+        if (mode === "on") { add("지금 맞추기", () => sync(), true); add("로그아웃", logout); }
+        else add(mode === "wait" ? "브라우저 다시 열기" : "Discord로 로그인", login, true);
+    }
+    paint = () => { paintBox(); paintCard(); };
+    setInterval(() => { placeCard(); paintCard(); }, 500);
+
     const ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.700-2.500M21 20v-5.500h-5.500"/></svg>';
     let tries = 0;
     (function menu() {
