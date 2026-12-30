@@ -56,7 +56,7 @@ manifest = {
 }
 (root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 # 폰(지훈 가사 앱)이 받아 가는 목록. 같은 확장 js를 그대로 쓰고, android/shim.js가 PC 환경을 흉내 냄
-PHONE = ["ivLyricsAiLyricSync.js", "ivLyricsAiVideoSync.js", "ivLyricsFurigana.js", "ivLyricsMvOnly.js"]
+PHONE = ["ivLyricsAiLyricSync.js", "ivLyricsAiVideoSync.js", "ivLyricsFurigana.js", "ivLyricsMvOnly.js", "ivLyricsSync.js"]
 shim = (root / "android" / "shim.js").read_bytes()
 phone = {
     "api": 1,  # 앱(JihoonHost.API)보다 높으면 앱부터 업데이트해야 함

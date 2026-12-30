@@ -1,7 +1,7 @@
 {
   "android": {
     "name": "폰 연결층",
-    "notes": "PC용 확장을 폰에서 실행하는 부분"
+    "notes": "PC와 폰 동기화 연결 추가"
   },
   "connectKeeper.js": {
     "name": "스피커 끊김 방지",
@@ -49,6 +49,10 @@
   "ivLyricsAiVideoSync.js": {
     "name": "AI 영상 싱크",
     "notes": "AI로 맞춘 적 없는 곡은 처음 한 번 영상 싱크를 자동으로 맞춤"
+  },
+  "ivLyricsSync.js": {
+    "name": "내 동기화",
+    "notes": "디스코드로 로그인하면 ivLyrics 설정과 곡별 싱크를 PC와 폰에서 자동으로 맞춤 (프로필 메뉴 → 내 동기화)"
   },
   "ivLyricsMvOnly.js": {
     "name": "뮤비 아니면 앨범커버",

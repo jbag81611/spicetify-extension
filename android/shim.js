@@ -1,7 +1,7 @@
 // NAME: 폰 연결층
 // AUTHOR: 지훈
 // DESCRIPTION: PC용 확장 js를 안드로이드 앱 안에서 고치지 않고 그대로 실행하게 해 주는 층
-// VERSION: 1.0.0
+// VERSION: 1.1.0
 //
 // 원리
 //  - 앱이 보이지 않는 웹 화면을 하나 열고 이 파일 → extensions/*.js 순서로 불러옵니다.
@@ -53,6 +53,11 @@
         Platform: {},
     };
     window.CONFIG = { visual: { delay: 0, get "global-sync-offset"() { return cur.baseOffset || 0; } } };
+
+    // 동기화 확장이 폰 설정을 읽고 쓰는 길. 앱 2번째 판(host 2)부터 있음
+    if (typeof N.exportSettings === "function") {
+        window.__jihoonPhone = { exportSettings: () => N.exportSettings(), importSettings: (s) => N.importSettings(s), applySettings: () => N.applySettings(), openUrl: (u) => N.openUrl(u) };
+    }
 
     // ---------- 네트워크: 앱이 대신 요청함 (CORS 없음) ----------
     let nextId = 1;
@@ -263,6 +268,7 @@ return r;};})()`);
             lyric: textOf(".ivl-ai-lyric-btn span"),
             video: textOf(".ivl-ai-video-btn span"),
             mv: box ? { title: textOf(".ivl-mvonly b"), text: textOf(".ivl-mvonly small"), left: Number(textOf(".ivl-mvonly .n")) || 0 } : null,
+            sync: window.__ivlSync ? window.__ivlSync.view() : null,
         });
         if (ui === shown) return;
         shown = ui;
@@ -306,6 +312,11 @@ return r;};})()`);
         reply(id, r) { const w = waiting.get(id); waiting.delete(id); w?.resolve(r); },
         furigana(m) { furi = { ...m, sent: JSON.stringify(m.rows.map((r) => r.html)) }; renderFurigana(); },
         click(name) {
+            if (name === "sync" || name === "syncOut") {
+                if (window.__ivlSync) name === "sync" ? window.__ivlSync.press() : window.__ivlSync.logout();
+                else N.toast("error", "동기화 기능을 불러오지 못했어요. 앱과 확장을 업데이트해 주세요.");
+                return;
+            }
             const target = { lyric: ".ivl-ai-lyric-btn", video: ".ivl-ai-video-btn", early: ".ivl-lip button:nth-child(1)", late: ".ivl-lip button:nth-child(2)", keep: ".ivl-mvonly button" }[name];
             const button = target && find(target);
             if (button) button.click();

@@ -1,0 +1,489 @@
+// NAME: ivLyrics My Sync
+// AUTHOR: 지훈
+// DESCRIPTION: 디스코드로 로그인하면 ivLyrics 설정과 곡별 싱크를 PC와 폰에서 자동으로 똑같이 맞춤
+// VERSION: 1.0.0
+//
+// 무엇을 맞추나
+//  - PC끼리: ivLyrics "설정 내보내기"에 들어가는 것 전부 (글꼴 크기, 배경 블러, 프리셋, 불러온 가사 등)
+//  - 폰끼리: 앱 설정 전부
+//  - PC와 폰: 둘 다에 있고 뜻이 같은 설정 (SHARED 목록), 곡별 가사 싱크, 곡별 영상 싱크
+//  - 올리지 않음: API 키·토큰과 그것을 보내는 주소, 스피커마다 달라지는 전체 싱크 값
+//
+// 곡별 싱크는 숫자를 그대로 옮기지 않습니다. PC와 폰이 서로 다른 가사를 쓰면 같은 숫자가 틀리기 때문입니다.
+//  가사 몇 줄이 "실제로 불리는 시각"을 저장해 두고, 받는 쪽이 자기 가사와 비교해 숫자를 다시 구합니다.
+//
+// 저장하는 곳: 지훈의 Cloudflare 서버 (sync-server 폴더). 주인의 디스코드 계정만 로그인할 수 있습니다.
+// 여는 곳: PC는 프로필 메뉴 → "내 동기화", 폰은 설정 → 고급 → "확장 관리와 업데이트"
+
+(function ivLyricsSync() {
+    const SERVER = "https://jihoon-lyrics-sync.jbag81611.workers.dev";
+    try { if ((JSON.parse(localStorage.getItem("jihoon-ext:off")) || []).includes("ivLyricsSync.js")) return; } catch (e) { /* 켜진 것으로 봄 */ }
+    if (!SERVER) return;
+    if (!window.Spicetify?.Player || !document.body) { setTimeout(ivLyricsSync, 300); return; }
+    if (window.__ivlSync) return;
+
+    const phone = window.__jihoonPhone || null;
+    const LOG = "[내 동기화]";
+    const EVERY = 60_000; // 다른 기기에서 바뀐 것을 확인하는 간격
+    const K = { token: "jihoon-sync:token", since: "jihoon-sync:since", shadow: "jihoon-sync:shadow", songs: "jihoon-sync:songs" };
+    const readJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+    const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn(LOG, e); } };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    function record(msg) {
+        console.log(LOG, msg);
+        fetch("http://127.0.0.1:8765/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg: `${LOG} ${msg}` }) }).catch(() => { /* 보조 프로그램이 없으면 무시 */ });
+    }
+    // 값이 바뀌었는지만 알면 되므로 짧은 지문만 저장
+    function hash(text) {
+        let a = 0xdeadbeef, b = 0x41c6ce57;
+        for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+        a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+        b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+        return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+    }
+
+    // ---------- 서버 ----------
+    let token = localStorage.getItem(K.token) || "";
+    let status = token ? "연결됨" : "로그인하지 않음", code = "", lastSync = 0, paint = () => {};
+    const say = (text) => { if (status !== text) { status = text; paint(); } };
+    async function call(method, path, body) {
+        const res = await fetch(SERVER + path, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+        if (res.status === 401 && token) { forget(); say("로그인이 풀렸어요. 다시 로그인해 주세요."); throw new Error("로그인 필요"); }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`서버 ${res.status} ${data.error || ""}`);
+        return data;
+    }
+    function forget() {
+        token = "";
+        for (const k of Object.values(K)) localStorage.removeItem(k);
+        current = null;
+    }
+    const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    let loginRun = 0;
+    async function login() {
+        const run = ++loginRun;
+        const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
+        const challenge = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret)));
+        code = String(parseInt(challenge.slice(0, 12), 16) % 1_000_000).padStart(6, "0");
+        say("브라우저에서 디스코드로 로그인해 주세요.");
+        paint();
+        openUrl(`${SERVER}/login?c=${challenge}&n=${encodeURIComponent(phone ? "폰" : "PC")}`);
+        for (const end = Date.now() + 10 * 60_000; Date.now() < end && run === loginRun;) {
+            await sleep(2000);
+            try {
+                const got = await call("POST", "/token", { secret });
+                if (run !== loginRun) return;
+                if (!got.token) continue;
+                token = got.token;
+                localStorage.setItem(K.token, token);
+                code = "";
+                say("연결했어요. 처음 맞추는 중이에요.");
+                Spicetify.showNotification?.("내 동기화에 로그인했어요.");
+                current = null;
+                sync();
+                return;
+            } catch (e) { /* 잠깐 끊긴 것이면 다시 물어봄 */ }
+        }
+        if (run === loginRun) { code = ""; say("로그인 시간이 지났어요. 다시 눌러 주세요."); paint(); }
+    }
+    async function logout() {
+        loginRun++;
+        try { if (token) await call("POST", "/logout", {}); } catch (e) { /* 서버에 못 알려도 이 기기에서는 나감 */ }
+        forget();
+        code = "";
+        say("로그인하지 않음");
+        paint();
+    }
+    function openUrl(url) {
+        if (phone) return phone.openUrl(url);
+        const a = document.createElement("a");
+        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    }
+
+    // ---------- 설정 읽고 쓰기 ----------
+    const V = "ivLyrics:visual:";
+    const LYRICS_KEY = "ivLyrics:local-lyrics";
+    function isPrivate(key) {
+        const plain = key.toLowerCase().replace(/[^a-z0-9]+/g, "").replace(/max(?:output)?tokens?/g, "");
+        return /(apikey|token|password|secret|credential|clientid|userhash)/.test(plain)
+            || /(^|[:_])(extra-endpoints|fallback-providers|base-url|baseurl|base_url|api-base|apiurl|lrclib_playback_endpoint)$/i.test(key);
+    }
+    // 기기마다 달라야 하는 값 (기기별 싱크 확장이 스피커에 맞춰 계속 바꿈), 곡별 싱크는 아래에서 따로
+    const PER_DEVICE = new Set([`${V}global-sync-offset`, `${V}delay`, "ivLyrics:track-sync-offsets", "global_sync_offset_ms", "language_rules_v2"]);
+
+    // PC와 폰에 똑같이 있는 설정. pc: visual 이름, ph: 앱 설정 이름 ("l." 은 가사 제공자 설정)
+    const bool = { pc: (v) => v === "true", toPc: String, ph: Boolean, toPh: Boolean };
+    const number = (max) => ({ pc: Number, toPc: String, ph: Number, toPh: (v) => Math.max(0, Math.min(max, Math.round(v))) });
+    const text = { pc: String, toPc: String, ph: String, toPh: String };
+    const SHARED = {
+        furigana: ["furigana-enabled", "japanese_furigana_enabled", bool],
+        bounce: ["karaoke-bounce", "karaoke_bounce_effect", bool],
+        motion: ["karaoke-motion-style", "karaoke_motion_style", text],
+        notes: ["cultural-annotations-enabled", "cultural_annotations_enabled", bool],
+        titles: ["translate-metadata", "metadata_translation_enabled", bool],
+        breaks: ["instrumental-break-auto-detect", "auto_instrumental_break", bool],
+        speakers: ["sync-data-custom-speaker-colors-enabled", "use_sync_creator_speaker_colors", bool],
+        notation: ["translate:pronunciation-notation", "pronunciation_notation_v1", text],
+        brightness: ["background-brightness", "background_brightness", number(100)],
+        blur: ["album-bg-blur", "background_blur", number(100)],
+        noise: ["noise", "background_noise", bool],
+        color: ["solid-background-color", "background_solid_color", text],
+        syncData: ["prefer-sync-data-provider", "l.prefer_sync_data_provider", bool],
+        typeFirst: ["prefer-lyrics-type-over-provider-order", "l.prefer_lyrics_type_over_provider_order", bool],
+    };
+    const MODES = ["video-background", "blur-gradient-background", "solid-background", "gradient-background"];
+    const LANGS = { japanese: "ja", english: "en", korean: "ko", chinese: "zh", russian: "ru", vietnamese: "vi", german: "de", swedish: "sv", spanish: "es", french: "fr", italian: "it", portuguese: "pt", dutch: "nl", polish: "pl", turkish: "tr", arabic: "ar", hindi: "hi", thai: "th", indonesian: "id", malay: "ms" };
+
+    const pc = {
+        prefix: "pc:",
+        async read() {
+            const all = await window.StorageManager.exportConfig(), out = {};
+            const used = new Set(MODES.map((m) => V + m));
+            for (const [name, [key, , kind]] of Object.entries(SHARED)) {
+                used.add(V + key);
+                if (all[V + key] != null) out[`s:${name}`] = JSON.stringify(kind.pc(String(all[V + key])));
+            }
+            if (MODES.some((m) => all[V + m] != null)) {
+                const on = MODES.find((m) => window.CONFIG.visual[m] === true);
+                if (on) out["s:background"] = JSON.stringify(on);
+            }
+            for (const [name, lang] of Object.entries(LANGS)) {
+                const p = `${V}translation-mode:${name}`, t = `${V}translation-mode-2:${name}`;
+                used.add(p); used.add(t);
+                if (all[p] != null || all[t] != null) out[`s:lang:${lang}`] = JSON.stringify([!!all[t] && all[t] !== "none", !!all[p] && all[p] !== "none"]);
+            }
+            for (const [key, value] of Object.entries(all)) {
+                if (used.has(key) || PER_DEVICE.has(key) || isPrivate(key)) continue;
+                if (key === LYRICS_KEY) { // 불러온 가사는 곡마다 따로 올림
+                    let songs = {};
+                    try { songs = JSON.parse(value) || {}; } catch (e) { /* 깨진 값은 안 올림 */ }
+                    for (const [id, song] of Object.entries(songs)) out[`pc:lyrics:${id}`] = JSON.stringify(song);
+                } else out[`pc:${key}`] = String(value);
+            }
+            return out;
+        },
+        async write(changes) {
+            const items = {}, songs = {};
+            for (const [key, value] of Object.entries(changes)) {
+                if (key.startsWith("pc:lyrics:")) songs[key.slice(10)] = value;
+                else if (key.startsWith("pc:")) { const k = key.slice(3); if (k.startsWith("ivLyrics:") && !isPrivate(k) && !PER_DEVICE.has(k)) items[k] = value; }
+                else if (value === null) continue;
+                else if (key === "s:background") { const on = JSON.parse(value); if (MODES.includes(on)) for (const m of MODES) items[V + m] = String(m === on); }
+                else if (key.startsWith("s:lang:")) {
+                    const name = Object.keys(LANGS).find((n) => LANGS[n] === key.slice(7)), [t, p] = JSON.parse(value);
+                    if (name) for (const [k, on, mode] of [[`translation-mode-2:${name}`, t, "gemini_ko"], [`translation-mode:${name}`, p, "gemini_romaji"]]) {
+                        const old = window.CONFIG.visual[k];
+                        if ((!!old && old !== "none") !== on) items[V + k] = on ? mode : "none";
+                    }
+                } else { const s = SHARED[key.slice(2)]; if (s) items[V + s[0]] = s[2].toPc(JSON.parse(value)); }
+            }
+            const store = window.StorageManager, visual = window.CONFIG.visual;
+            for (const [key, value] of Object.entries(items)) {
+                if (value === null) { store.removeItem(key); continue; }
+                store.setItem(key, value);
+                if (!key.startsWith(V)) continue;
+                // 새로고침 없이 바로 보이게
+                const name = key.slice(V.length), old = visual[name];
+                const next = typeof old === "boolean" ? value === "true" : typeof old === "number" && Number.isFinite(Number(value)) ? Number(value) : value;
+                visual[name] = next;
+                window.dispatchEvent(new CustomEvent("ivLyrics", { detail: { type: "config", name, value: next } }));
+            }
+            if (Object.keys(songs).length) {
+                const all = readJson(LYRICS_KEY, {});
+                for (const [id, value] of Object.entries(songs)) { if (value === null) delete all[id]; else all[id] = JSON.parse(value); }
+                store.setItem(LYRICS_KEY, JSON.stringify(all));
+            }
+            const page = window.lyricContainer;
+            (page?.queueLyricsViewRefresh || page?.refreshLyricsView || page?.forceUpdate)?.call(page);
+        },
+        done() { /* 이미 반영됨 */ },
+        ready: () => !!(window.StorageManager?.exportConfig && window.CONFIG?.visual),
+    };
+    const mobile = {
+        prefix: "ph:",
+        touched: false,
+        async read() {
+            const all = JSON.parse(phone.exportSettings()), out = {};
+            const flat = { ...all.aiLyrics };
+            for (const [k, v] of Object.entries(all.lyricsProviders || {})) flat[`l.${k}`] = v;
+            const used = new Set(["background_mode"]);
+            for (const [name, [, key, kind]] of Object.entries(SHARED)) {
+                used.add(key);
+                if (flat[key] != null) out[`s:${name}`] = JSON.stringify(kind.ph(flat[key]));
+            }
+            if (MODES.includes(flat.background_mode)) out["s:background"] = JSON.stringify(flat.background_mode);
+            const rules = this.rules(flat);
+            for (const lang of Object.values(LANGS)) if (rules.rules[lang]) out[`s:lang:${lang}`] = JSON.stringify([!!rules.rules[lang].translation, !!rules.rules[lang].pronunciation]);
+            for (const [key, value] of Object.entries(flat)) if (!used.has(key) && !PER_DEVICE.has(key) && !isPrivate(key)) out[`ph:${key}`] = JSON.stringify(value);
+            return out;
+        },
+        rules(flat) { let r = {}; try { r = JSON.parse(flat.language_rules_v2 || "{}"); } catch (e) { /* 새로 씀 */ } return { ...r, rules: { ...r.rules } }; },
+        async write(changes) {
+            const before = JSON.parse(phone.exportSettings()), ai = {}, providers = {};
+            const put = (key, value) => { if (key.startsWith("l.")) providers[key.slice(2)] = value; else ai[key] = value; };
+            const rules = this.rules(before.aiLyrics || {});
+            for (const [key, value] of Object.entries(changes)) {
+                if (value === null) continue; // 앱은 설정을 지우지 않고 값만 바꿈
+                if (key.startsWith("ph:")) { const k = key.slice(3); if (!isPrivate(k) && !PER_DEVICE.has(k)) put(k, JSON.parse(value)); }
+                else if (key === "s:background") { const on = JSON.parse(value); if (MODES.includes(on)) put("background_mode", on); }
+                else if (key.startsWith("s:lang:")) {
+                    const lang = key.slice(7), [translation, pronunciation] = JSON.parse(value);
+                    rules.rules[lang] = { target: rules.default?.target, ...rules.rules[lang], translation, pronunciation };
+                    put("language_rules_v2", JSON.stringify(rules));
+                } else { const s = SHARED[key.slice(2)]; if (s) put(s[1], s[2].toPh(JSON.parse(value))); }
+            }
+            phone.importSettings(JSON.stringify({ aiLyrics: ai, lyricsProviders: providers }));
+            this.touched = true;
+        },
+        done() { if (this.touched) { this.touched = false; phone.applySettings(); } }, // 화면을 새로 그림
+        ready: () => true,
+    };
+    const device = phone ? mobile : pc;
+
+    // ---------- 설정 맞추기 ----------
+    let busy = false, again = false, timer = null;
+    function soon(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
+    async function sync() {
+        if (!token || !device.ready()) return;
+        if (busy) { again = true; return; }
+        busy = true;
+        try {
+            const first = localStorage.getItem(K.since) == null;
+            const shadow = readJson(K.shadow, {});
+            let since = readJson(K.since, 0), local = await device.read(), incoming = {};
+            for (let more = true; more;) { const r = await call("POST", "/sync", { since }); Object.assign(incoming, r.items); since = r.rev; more = r.more; }
+            const apply = {};
+            for (const [k, v] of Object.entries(incoming)) {
+                if (!k.startsWith("s:") && !k.startsWith(device.prefix)) continue;
+                const mine = local[k] === undefined ? null : hash(local[k]);
+                if ((v === null ? null : hash(v)) === mine) { if (mine) shadow[k] = mine; else delete shadow[k]; continue; }
+                if (!first && mine !== (shadow[k] ?? null)) continue; // 여기서도 바꿨으면 여기 것을 올림
+                apply[k] = v;
+            }
+            const names = Object.keys(apply);
+            if (names.length) {
+                await device.write(apply);
+                local = await device.read();
+                for (const k of names) { if (local[k] === undefined) delete shadow[k]; else shadow[k] = hash(local[k]); }
+                record(`다른 기기에서 받은 설정 ${names.length}개 적용: ${names.slice(0, 6).join(", ")}${names.length > 6 ? " …" : ""}`);
+            }
+            const send = {};
+            for (const [k, v] of Object.entries(local)) { if (v.length > 850_000) { if (shadow[k] !== "big") record(`너무 커서 못 올림: ${k}`); shadow[k] = "big"; } else if (hash(v) !== shadow[k]) send[k] = v; }
+            const gone = Object.keys(shadow).filter((k) => local[k] === undefined && !k.startsWith("s:"));
+            // 한꺼번에 많이 사라졌으면 설정을 초기화했거나 덜 읽힌 것이므로, 서버의 것까지 지우지는 않음
+            if (gone.length <= 20 || gone.length < Object.keys(shadow).length * 0.3) for (const k of gone) send[k] = null;
+            const list = Object.entries(send);
+            for (let i = 0; i < list.length;) {
+                const part = {};
+                for (let size = 0; i < list.length && (size === 0 || size + (list[i][1]?.length || 0) < 300_000); i++) { part[list[i][0]] = list[i][1]; size += (list[i][1]?.length || 0) + 60; }
+                await call("POST", "/sync", { since: Number.MAX_SAFE_INTEGER, changes: part });
+                for (const [k, v] of Object.entries(part)) { if (v === null) delete shadow[k]; else shadow[k] = hash(v); }
+                writeJson(K.shadow, shadow);
+            }
+            if (list.length) record(`설정 ${list.length}개 올림`);
+            writeJson(K.shadow, shadow);
+            writeJson(K.since, since);
+            lastSync = Date.now();
+            say("연결됨");
+            paint();
+            device.done();
+        } catch (e) {
+            if (token) { say(`지금은 맞추지 못했어요. 곧 다시 해 볼게요. (${e?.message || e})`); console.warn(LOG, e); }
+        } finally {
+            busy = false;
+            if (again) { again = false; soon(1500); }
+        }
+    }
+
+    // ---------- 곡별 싱크 ----------
+    const plain = (line) => { for (const v of [line?.originalText, line?.text, line?.words]) if (typeof v === "string" && v.trim()) return v.replace(/<rt>.*?<\/rt>/g, "").replace(/<[^>]+>/g, "").trim(); return Array.isArray(line?.syllables) ? line.syllables.map((s) => s?.text || "").join("").trim() : ""; };
+    const toLines = (rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ t: r?.startTime == null ? NaN : Number(r.startTime), h: plain(r).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") }))
+        .filter((r) => Number.isFinite(r.t) && r.t >= 0 && r.h.length >= 2).map((r) => ({ t: r.t, h: hash(r.h).slice(0, 7) }));
+    const middle = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+    // 가사 몇 줄이 실제로 불리는 시각 (가사 시각 - 싱크)
+    function sung(lines, offset) {
+        const step = Math.max(1, lines.length / 12), out = [];
+        for (let i = 0; i < lines.length && out.length < 12; i += step) { const l = lines[Math.floor(i)]; out.push([l.h, Math.round(l.t - offset)]); }
+        return out;
+    }
+    // 내 가사로 그 시각이 되려면 싱크가 얼마여야 하는지. 겹치는 줄이 모자라면 null
+    function offsetFrom(lines, times) {
+        const diffs = [];
+        for (const [h, at] of times) for (const l of lines) if (l.h === h && Math.abs(l.t - at) <= 10000) diffs.push(l.t - at);
+        diffs.sort((a, b) => a - b);
+        let best = [];
+        for (let lo = 0, hi = 0; hi < diffs.length; hi++) { while (diffs[hi] - diffs[lo] > 400) lo++; if (hi - lo + 1 > best.length) best = diffs.slice(lo, hi + 1); }
+        return best.length >= 3 && best.length >= times.length * 0.35 ? Math.round(middle(best) / 10) * 10 || 0 : null;
+    }
+    const videos = (mode, work) => new Promise((resolve, reject) => {
+        const open = indexedDB.open("ivLyricsSelectedVideos", 1);
+        open.onupgradeneeded = () => { if (!open.result.objectStoreNames.contains("selectedVideos")) open.result.createObjectStore("selectedVideos", { keyPath: "trackUri" }); };
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result, tx = db.transaction("selectedVideos", mode), out = {};
+            work(tx.objectStore("selectedVideos"), out);
+            tx.oncomplete = () => { db.close(); resolve(out.value); };
+            tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+    });
+    const savedVideo = (uri) => videos("readonly", (store, out) => { store.get(uri).onsuccess = (e) => { out.value = e.target.result || null; }; }).catch(() => null);
+    const startOf = (v) => (v?.captionStartTime == null || v.captionStartTime === "" ? null : Number(v.captionStartTime));
+    const signOf = (v) => (v?.youtubeVideoId ? hash(JSON.stringify([v.youtubeVideoId, startOf(v), v.skipSegments || []])) : "");
+    const mark = (key, uri, value) => { const all = readJson(key, {}); delete all[uri]; all[uri] = value; writeJson(key, all); };
+
+    let current = null; // { uri, id, remote, asked, since, changedAt, sign }
+    let songBusy = false;
+    async function songTick() {
+        const uri = Spicetify.Player.data?.item?.uri || "", id = /^spotify:track:([A-Za-z0-9]{22})$/.exec(uri)?.[1];
+        if (!token || !id || songBusy) return;
+        songBusy = true;
+        try {
+            if (current?.uri !== uri) current = { uri, id, remote: null, asked: 0, since: Date.now() };
+            const now = current, state = window.lyricContainer?.state, store = window.TrackSyncDB;
+            if (!now.remote) {
+                if (Date.now() - now.asked < 15_000) return;
+                now.asked = Date.now();
+                now.remote = await call("GET", `/song/${id}`);
+            }
+            if (current !== now || state?.uri !== uri || !store?.queueOffset) return;
+            const lines = [state.synced, state.karaoke, state.currentLyrics].map(toLines).find((l) => l.length >= 4) || [];
+            const first = window.ivLyrics_firstLyricTime == null ? null : Number(window.ivLyrics_firstLyricTime);
+            const songs = readJson(K.songs, {}), seen = songs[id]; // [싱크, 영상 지문, 서버 번호]
+            let offset = Number(await store.getOffset(uri)) || 0, saved = await savedVideo(uri);
+            if (current !== now) return;
+            const remember = () => {
+                delete songs[id];
+                songs[id] = [offset, signOf(saved), now.remote.rev];
+                const keys = Object.keys(songs);
+                keys.slice(0, Math.max(0, keys.length - 3000)).forEach((k) => delete songs[k]);
+                writeJson(K.songs, songs);
+            };
+            const checked = uri in readJson("ivl-ai-lyric-sync:done", {});
+            const changed = seen ? offset !== seen[0] || signOf(saved) !== seen[1] : offset !== 0 || checked || !!saved;
+            const value = now.remote.value;
+
+            if (value && now.remote.rev !== seen?.[2] && !(seen && changed)) { // 다른 기기에서 맞춘 것을 가져옴
+                if (value.l && lines.length < 4 && Date.now() - now.since < 20_000) return; // 가사가 아직 안 뜸
+                const did = [];
+                const want = value.l && lines.length >= 4 ? offsetFrom(lines, value.l.t) : null;
+                if (want != null) {
+                    mark("ivl-ai-lyric-sync:tried3", uri, 1); // 이미 맞춘 곡이므로 AI가 다시 하지 않게
+                    mark("ivl-ai-lyric-sync:done", uri, want);
+                    if (Math.abs(want - offset) >= 20) { store.queueOffset(uri, want); did.push(`가사 ${offset} → ${want}ms`); offset = want; }
+                }
+                const v = value.v;
+                if (v?.id && /^[\w-]{11}$/.test(v.id) && (v.g == null || (first != null && first >= 0))) {
+                    const start = v.g == null ? null : Math.max(0, Math.round((v.g + (first - offset) / 1000) * 100) / 100);
+                    const same = saved?.youtubeVideoId === v.id && (startOf(saved) === start || Math.abs(startOf(saved) - start) < 0.03);
+                    if (!same) {
+                        const live = window.ivLyricsActiveCommunityVideoInfo, base = live?.youtubeVideoId === v.id && live.trackUri === uri ? live : {};
+                        saved = { ...base, trackUri: uri, youtubeVideoId: v.id, youtubeTitle: v.n || base.youtubeTitle || "", captionStartTime: start, skipSegments: v.k || [], isAutoGenerated: false, savedAt: Date.now() };
+                        const put = saved;
+                        await videos("readwrite", (s) => { s.put(put); });
+                        if (base.youtubeVideoId) {
+                            window.ivLyricsActiveCommunityVideoInfo = { ...live, captionStartTime: start, skipSegments: put.skipSegments, isAutoGenerated: false };
+                            window.dispatchEvent(new CustomEvent("ivLyrics:community-video-start-changed", { detail: { trackUri: uri, youtubeVideoId: v.id, captionStartTime: start, isAutoGenerated: false, videoDurationSeconds: live.videoDurationSeconds ?? null } }));
+                        }
+                        saved = await savedVideo(uri);
+                        did.push(`영상 ${v.id} ${start ?? "-"}초`);
+                    }
+                }
+                remember();
+                if (did.length) record(`곡별 싱크 가져옴: ${state.title || id} / ${did.join(", ")}`);
+                return;
+            }
+            // 여기서 바꾼 것을 올림. 여러 번 누르는 중일 수 있어 5초 동안 그대로일 때만
+            if (!changed) { if (!seen && value) remember(); return; }
+            const sign = `${offset}|${signOf(saved)}|${lines.length}`;
+            if (now.sign !== sign) { now.sign = sign; now.changedAt = Date.now(); return; }
+            if (Date.now() - now.changedAt < 5000) return;
+            const next = { ...value };
+            if (lines.length >= 4 && (offset !== 0 || checked || value?.l)) next.l = { t: sung(lines, offset) };
+            if (saved?.youtubeVideoId) {
+                const start = startOf(saved);
+                if (start == null || (first != null && first >= 0)) next.v = { id: saved.youtubeVideoId, n: saved.youtubeTitle || "", g: start == null ? null : Math.round((start - (first - offset) / 1000) * 1000) / 1000, k: saved.skipSegments || [] };
+            }
+            if (!next.l && !next.v) return;
+            const { rev } = await call("PUT", `/song/${id}`, next);
+            now.remote = { rev, value: next };
+            remember();
+            record(`곡별 싱크 올림: ${id} / 가사 ${offset}ms${next.v ? `, 영상 ${next.v.id}` : ""}`);
+        } catch (e) {
+            console.warn(LOG, e);
+        } finally {
+            songBusy = false;
+        }
+    }
+
+    // ---------- 언제 ----------
+    setTimeout(sync, 5000);
+    setInterval(() => { if (!document.hidden) sync(); }, EVERY);
+    setInterval(songTick, 1000);
+    window.addEventListener("ivLyrics", (e) => { if (e.detail?.type === "config" && !busy) soon(4000); }); // 설정을 바꾸면 곧 올림
+    const back = () => { if (!document.hidden && Date.now() - lastSync > 10_000) { if (current) current.remote = null; soon(300); } };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    setTimeout(function wait() { if (token && !lastSync && !device.ready()) setTimeout(wait, 2000); else if (token && !lastSync) sync(); }, 7000);
+
+    const view = () => ({ on: !!token, code, text: status, last: lastSync });
+    window.__ivlSync = { login, logout, sync, songTick, view, offsetFrom, sung, toLines, isPrivate, press: () => (token ? sync() : login()) };
+
+    // ---------- PC 창 (폰은 앱의 확장 관리에 보임) ----------
+    if (phone) return;
+    const style = document.createElement("style");
+    style.textContent = `
+.ivl-sync-back{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:rgba(0,0,0,.6)}
+.ivl-sync{box-sizing:border-box;width:min(420px,calc(100vw - 32px));padding:24px;border-radius:12px;background:var(--spice-card,#282828);color:var(--spice-text,#fff);font-size:14px;line-height:1.55;word-break:keep-all}
+.ivl-sync h2{margin:0 0 8px;font-size:20px;font-weight:700}.ivl-sync p{margin:0 0 12px;color:var(--spice-subtext,#b3b3b3)}
+.ivl-sync .now{color:var(--spice-text,#fff)}.ivl-sync .code{margin:4px 0 12px;font-size:36px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.ivl-sync .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.ivl-sync button{min-height:36px;padding:0 16px;border:0;border-radius:999px;font:inherit;font-weight:700;cursor:pointer;color:var(--spice-text,#fff);background:rgba(var(--spice-rgb-text,255,255,255),.12)}
+.ivl-sync button.main{color:#000;background:var(--spice-button,#1ed760)}.ivl-sync button:focus-visible{outline:2px solid var(--spice-text,#fff);outline-offset:2px}`;
+    document.head.appendChild(style);
+    let box = null, returnTo = null;
+    function close() { box?.remove(); box = null; window.removeEventListener("keydown", onKey, true); returnTo?.isConnected && returnTo.focus?.(); }
+    function onKey(e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); return close(); }
+        if (e.key !== "Tab") return;
+        const all = [...box.querySelectorAll("button")], edge = e.shiftKey ? all[0] : all[all.length - 1];
+        if (document.activeElement === edge || !box.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0]).focus(); }
+    }
+    function open() {
+        if (box) return;
+        returnTo = document.querySelector('[data-testid="user-widget-link"]');
+        box = document.createElement("div");
+        box.className = "ivl-sync-back";
+        box.innerHTML = `<section class="ivl-sync" role="dialog" aria-modal="true" aria-label="내 동기화"><h2>내 동기화</h2>
+<p>ivLyrics 설정과 곡별 싱크를 PC와 폰에서 똑같이 맞춰요. API 키는 올리지 않아요.</p><p class="now" role="status"></p><div class="code" hidden></div><p class="hint" hidden>브라우저에 보이는 번호가 이 번호와 같을 때만 허용하세요.</p><div class="row"></div></section>`;
+        box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
+        document.body.append(box);
+        window.addEventListener("keydown", onKey, true);
+        paint();
+        box.querySelector("button")?.focus();
+    }
+    paint = () => {
+        if (!box) return;
+        const mode = token ? "on" : code ? "wait" : "off", row = box.querySelector(".row");
+        box.querySelector(".now").textContent = token && lastSync ? `${status} · 마지막으로 맞춘 시각 ${new Date(lastSync).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}` : status;
+        box.querySelector(".code").textContent = code;
+        box.querySelector(".code").hidden = box.querySelector(".hint").hidden = mode !== "wait";
+        if (row.dataset.mode === mode) return;
+        row.dataset.mode = mode;
+        row.textContent = "";
+        const add = (label, run, main) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (main) b.className = "main"; b.addEventListener("click", run); row.append(b); return b; };
+        if (mode === "on") { add("지금 맞추기", () => sync(), true); add("로그아웃", logout); }
+        else add(mode === "wait" ? "브라우저 다시 열기" : "디스코드로 로그인", login, true);
+        add("닫기", close);
+        if (!row.contains(document.activeElement)) row.querySelector("button").focus();
+    };
+    const ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.700-2.500M21 20v-5.500h-5.500"/></svg>';
+    let tries = 0;
+    (function menu() {
+        if (!(Spicetify.Menu?.Item && Spicetify.ReactJSX?.jsx && Spicetify.ContextMenuV2?.Item && Spicetify.ReactComponent?.MenuItem)) { if (++tries < 240) setTimeout(menu, 500); return; }
+        try { new Spicetify.Menu.Item("내 동기화", false, () => setTimeout(open, 50), ICON).register(); } catch (e) { console.warn(LOG, e); }
+    })();
+    window.__ivlSync.open = open;
+})();
