@@ -19,13 +19,14 @@ const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)}
 // 기기와 브라우저에 같이 보이는 여섯 자리 번호 (확장도 같은 계산을 함)
 const codeOf = (challenge) => String(parseInt(challenge.slice(0, 12), 16) % 1_000_000).padStart(6, "0");
 
+const MARK = `<svg viewBox="6 6 96 96" aria-hidden="true"><path fill="#12343b" d="M0 0h108v108H0z"/><g fill="none" stroke="#e9f3f4" stroke-width="6.5" stroke-linecap="round"><path d="M22.52 42.54A33.5 33.5 0 0 1 78.90 31.58"/><path d="M85.48 65.46A33.5 33.5 0 0 1 29.10 76.42"/></g><g fill="#e9f3f4" stroke="#e9f3f4" stroke-width="2.5" stroke-linejoin="round"><path d="M86.18 26.29L85.36 40.48L71.61 36.87Z"/><path d="M21.82 81.71L22.64 67.52L36.39 71.13Z"/></g><g fill="none" stroke-linecap="round"><path d="M40 42.5H57" stroke="#8fa9ad" stroke-width="6"/><path d="M40 54H68" stroke="#ffd166" stroke-width="7.5"/><path d="M40 65.5H52" stroke="#8fa9ad" stroke-width="6"/></g></svg>`;
 function page(title, body, status = 200) {
     return new Response(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>
 :root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101418;color:#e9edf0;font:16px/1.6 system-ui,"Malgun Gothic",sans-serif}
 main{box-sizing:border-box;width:min(440px,100%);padding:32px 24px}h1{margin:0 0 12px;font-size:22px;line-height:1.35}p{margin:0 0 16px;color:#aab4bb}
-.code{margin:20px 0;font-size:44px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums;color:#ffd166}
+svg{display:block;width:64px;height:64px;margin:0 0 20px;border-radius:16px}.code{margin:20px 0;font-size:44px;font-weight:700;letter-spacing:.12em;font-variant-numeric:tabular-nums;color:#ffd166}
 button{min-height:48px;width:100%;border:0;border-radius:12px;background:#ffd166;color:#16191c;font:inherit;font-weight:700;cursor:pointer}button:focus-visible{outline:3px solid #fff;outline-offset:2px}
-</style></head><body><main><h1>${escape(title)}</h1>${body}</main></body></html>`, {
+</style></head><body><main>${MARK}<h1>${escape(title)}</h1>${body}</main></body></html>`, {
         status,
         headers: {
             "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
@@ -126,7 +127,9 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
         const owner = this.meta("owner");
         if (owner && owner !== user.id) return sorry("이 서버의 주인이 아닌 디스코드 계정이에요.", 403);
         const ticket = random(), name = String(user.global_name || user.username || "").slice(0, 40);
-        this.setMeta(`name:${user.id}`, name); // PC와 폰에 "누구로 연동 중"인지 보여 주려고
+        // PC와 폰에 "누구로 연동 중"인지 보여 주려고
+        this.setMeta(`name:${user.id}`, name);
+        this.setMeta(`user:${user.id}`, JSON.stringify({ username: String(user.username || "").slice(0, 40), avatar: /^(a_)?[0-9a-f]{32}$/.test(user.avatar || "") ? `${user.id}/${user.avatar}` : "" }));
         this.sql.exec("UPDATE logins SET ticket = ? WHERE state = ?", await sha256(`${ticket}:${user.id}`), state);
         return page("이 기기를 연결할까요?", `<p>${escape(name)} 님, <b>${escape(row.device)}</b>에 보이는 번호가 아래와 같을 때만 허용하세요.</p><div class="code">${codeOf(row.challenge)}</div>
 <form method="post" action="/approve"><input type="hidden" name="state" value="${state}"><input type="hidden" name="ticket" value="${ticket}"><input type="hidden" name="user" value="${user.id}"><button>번호가 같아요, 허용</button></form>${owner ? "" : "<p style=\"margin-top:16px\">첫 로그인이라 이 계정이 서버의 주인이 돼요.</p>"}`);
@@ -189,7 +192,12 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
             rev = row.rev;
         }
         if (!more) rev = Math.max(rev, Number(this.meta("rev") || 0));
-        return json({ rev, items: out, more, who: this.meta(`name:${this.meta("owner")}`) || "" });
+        return json({ rev, items: out, more, ...this.who(device) });
+    }
+    who(device) {
+        const owner = this.meta("owner"), name = this.meta(`name:${owner}`) || "";
+        const devices = this.sql.exec("SELECT DISTINCT name FROM devices WHERE seen > ? ORDER BY name", Date.now() - 30 * 86400_000).toArray().map((d) => d.name);
+        return { who: name, me: { name, ...JSON.parse(this.meta(`user:${owner}`) || "{}"), linked: device.at, devices } };
     }
 }
 class Bad extends Error {}

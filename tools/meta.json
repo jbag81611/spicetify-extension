@@ -52,7 +52,7 @@
   },
   "ivLyricsSync.js": {
     "name": "내 동기화",
-    "notes": "ivLyrics 설정에서 원래 있던 계정 연동·클라우드 동기화 칸을 숨기고 내 동기화만 보임"
+    "notes": "내 동기화 칸을 ivLyrics 계정 연동 칸처럼 바꿈 (디스코드 사진, 연동 시각, 연동된 기기)"
   },
   "ivLyricsMvOnly.js": {
     "name": "뮤비 아니면 앨범커버",
