@@ -1,0 +1,45 @@
+{
+  "api": 1,
+  "engine": {
+    "file": "shim.js",
+    "path": "android/shim.js",
+    "name": "폰 연결층",
+    "notes": "PC용 확장을 폰에서 실행하는 부분",
+    "version": "1.0.0",
+    "sha256": "9084C4A1CB5A7EB5378382942BDF5FE01E79D0E1F4A74AC00250D423318C79AB"
+  },
+  "extensions": [
+    {
+      "file": "ivLyricsAiLyricSync.js",
+      "name": "AI 가사 싱크",
+      "version": "1.3.1",
+      "notes": "실제 노래(미리듣기)를 못 불러오던 문제 수정",
+      "sha256": "861C2149E2A9E09C20EE7C240CAB9BA13F3E64A5DC8D5B42E10A31BA1766163E",
+      "path": "extensions/ivLyricsAiLyricSync.js"
+    },
+    {
+      "file": "ivLyricsAiVideoSync.js",
+      "name": "AI 영상 싱크",
+      "version": "1.3.1",
+      "notes": "AI로 맞춘 적 없는 곡은 처음 한 번 영상 싱크를 자동으로 맞춤",
+      "sha256": "4A4AB01B25500ACD362B241C8FF1F93D5D900D72FE82BFBDABC53C9B877138BD",
+      "path": "extensions/ivLyricsAiVideoSync.js"
+    },
+    {
+      "file": "ivLyricsFurigana.js",
+      "name": "후리가나 보정",
+      "version": "1.2.1",
+      "notes": "후리가나 읽기 보정 (二人→ふたり 등)",
+      "sha256": "8DBA43DFEA3F1F05041DEEA67BB8D24C8260B427125635669B513E9CA3C0F3AA",
+      "path": "extensions/ivLyricsFurigana.js"
+    },
+    {
+      "file": "ivLyricsMvOnly.js",
+      "name": "뮤비 아니면 앨범커버",
+      "version": "1.1.1",
+      "notes": "뮤직비디오가 아니면 10초 뒤 앨범커버로 바꿈",
+      "sha256": "65BDDD769CCB5909617E38FC69197F063913E1DD60E2A6BDF4166E3FBB1CB731",
+      "path": "extensions/ivLyricsMvOnly.js"
+    }
+  ]
+}

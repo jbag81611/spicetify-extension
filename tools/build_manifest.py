@@ -55,6 +55,16 @@ manifest = {
     "packages": pkgs,
 }
 (root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+# 폰(지훈 가사 앱)이 받아 가는 목록. 같은 확장 js를 그대로 쓰고, android/shim.js가 PC 환경을 흉내 냄
+PHONE = ["ivLyricsAiLyricSync.js", "ivLyricsAiVideoSync.js", "ivLyricsFurigana.js", "ivLyricsMvOnly.js"]
+shim = (root / "android" / "shim.js").read_bytes()
+phone = {
+    "api": 1,  # 앱(JihoonHost.API)보다 높으면 앱부터 업데이트해야 함
+    "engine": {"file": "shim.js", "path": "android/shim.js", **{k: v for k, v in meta.get("android", {}).items()},
+               "version": re.search(rb"//\s*VERSION:\s*([\d.]+)", shim).group(1).decode(), "sha256": hashlib.sha256(shim).hexdigest().upper()},
+    "extensions": [{**e, "path": "extensions/" + e["file"]} for e in exts if e["file"] in PHONE],
+}
+(root / "android" / "manifest.json").write_text(json.dumps(phone, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 for e in exts:
     print(f"{e['file']:32} {e['version']:>10}  {e['name']}")
 for p in pkgs:
