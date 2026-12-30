@@ -3,6 +3,7 @@
 //  - 처음 디스코드로 로그인한 계정이 주인이 되고, 그 뒤로 다른 계정은 로그인할 수 없음
 //  - 로그인: 기기가 비밀 값을 만들고 그 지문(c)만 브라우저로 넘김 → 디스코드 확인 → 화면의 번호가 기기의 번호와 같으면 "허용"
 //    → 기기가 비밀 값을 보여 주고 기기 열쇠를 받아 감. 디스코드 토큰은 계정 확인에만 쓰고 저장하지 않음
+//  - 실시간: 기기마다 /live에 웹소켓을 하나 열어 두고, 다른 기기가 바꾸면 "바뀌었다"는 말만 보냄. 내용은 기기가 /sync로 받아 감
 //  - 저장: 이름과 값의 목록. 바뀔 때마다 번호(rev)가 올라가고, 기기는 마지막으로 본 번호 뒤의 것만 받아 감
 import { DurableObject } from "cloudflare:workers";
 
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS logins (state TEXT PRIMARY KEY, challenge TEXT, devic
 CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY, name TEXT, at INTEGER, seen INTEGER);
 CREATE TABLE IF NOT EXISTS items (k TEXT PRIMARY KEY, v TEXT, rev INTEGER, by TEXT);
 CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
+        ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong")); // 서버를 깨우지 않고 답함
     }
     one(query, ...args) { return this.sql.exec(query, ...args).toArray()[0]; }
     meta(k) { return this.one("SELECT v FROM meta WHERE k = ?", k)?.v ?? null; }
@@ -68,11 +70,20 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
             if (at === "POST /token") return await this.token(request);
             const device = await this.device(request);
             if (!device) return json({ error: "login" }, 401);
+            if (at === "GET /live") return this.live(request, device);
             if (at === "POST /sync") return await this.sync(request, device);
-            if (at === "POST /logout") { this.sql.exec("DELETE FROM devices WHERE token = ?", device.token); return json({ ok: true }); }
+            if (at === "POST /logout") {
+                this.sql.exec("DELETE FROM devices WHERE token = ?", device.token);
+                for (const ws of this.ctx.getWebSockets(device.token)) ws.close(4001, "logout");
+                return json({ ok: true });
+            }
             const song = /^\/song\/([A-Za-z0-9]{22})$/.exec(url.pathname);
             if (song && request.method === "GET") { const row = this.one("SELECT v, rev FROM items WHERE k = ?", `song:${song[1]}`); return json({ rev: row?.rev || 0, value: row?.v ? JSON.parse(row.v) : null }); }
-            if (song && request.method === "PUT") return json({ rev: this.put(`song:${song[1]}`, JSON.stringify(await this.body(request)), device) });
+            if (song && request.method === "PUT") {
+                const before = this.meta("rev"), rev = this.put(`song:${song[1]}`, JSON.stringify(await this.body(request)), device);
+                if (this.meta("rev") !== before) this.tell({ song: song[1] }, device);
+                return json({ rev });
+            }
             return json({ error: "not found" }, 404);
         } catch (e) {
             if (e instanceof Bad) return json({ error: e.message }, 400);
@@ -158,11 +169,38 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
         return json({ token });
     }
     async device(request) {
-        const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") || "")?.[1];
+        const token = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") || "")?.[1]
+            || /^jihoon-sync, ?([0-9a-f]{64})$/.exec(request.headers.get("Sec-WebSocket-Protocol") || "")?.[1]; // 웹소켓은 Authorization을 못 붙임
         const row = token && this.one("SELECT * FROM devices WHERE token = ?", await sha256(token));
         if (row && Date.now() - row.seen > 3600_000) this.sql.exec("UPDATE devices SET seen = ? WHERE token = ?", Date.now(), row.token);
         return row || null;
     }
+
+    // ---------- 실시간 ----------
+    live(request, device) {
+        if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "websocket" }, 426);
+        for (const old of this.ctx.getWebSockets(device.token)) old.close(4000, "new connection"); // 기기마다 하나만
+        const [client, server] = Object.values(new WebSocketPair());
+        this.ctx.acceptWebSocket(server, [device.token]);
+        server.serializeAttachment({ name: device.name, token: device.token });
+        this.tellOnline();
+        return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "jihoon-sync" } });
+    }
+    sockets() { return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN); }
+    tell(message, from) {
+        for (const ws of this.sockets()) {
+            if (from && ws.deserializeAttachment()?.token === from.token) continue;
+            try { ws.send(JSON.stringify(message)); } catch (e) { /* 끊긴 기기는 다시 이으면서 받아 감 */ }
+        }
+    }
+    online(except) { return [...new Set(this.sockets().filter((ws) => ws !== except).map((ws) => ws.deserializeAttachment()?.name))].sort(); }
+    tellOnline(except) { this.tell({ online: this.online(except) }); }
+    webSocketMessage() { /* 받을 말이 없음 */ }
+    webSocketClose(ws) {
+        try { ws.close(1000, "bye"); } catch (e) { /* 이미 닫힘 */ } // 답을 해 줘야 기기가 끊긴 것을 바로 앎
+        this.tellOnline(ws);
+    }
+    webSocketError(ws) { this.tellOnline(ws); }
 
     // ---------- 저장 ----------
     put(k, v, device) {
@@ -182,7 +220,9 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
             if (k.length > 300 || k.startsWith("song:") || !(v === null || typeof v === "string")) throw new Bad("bad item");
             if (v !== null && v.length > MAX_VALUE) throw new Bad("too large");
         }
+        const before = this.meta("rev");
         this.ctx.storage.transactionSync(() => { for (const [k, v] of list) this.put(k, v, device); });
+        if (this.meta("rev") !== before) this.tell({ rev: Number(this.meta("rev")) }, device);
         const out = {};
         let size = 0, rev = Number(since) || 0, more = false;
         for (const row of this.sql.exec("SELECT k, v, rev FROM items WHERE rev > ? AND k NOT LIKE 'song:%' ORDER BY rev", rev)) {
@@ -197,7 +237,7 @@ CREATE INDEX IF NOT EXISTS items_rev ON items (rev);`);
     who(device) {
         const owner = this.meta("owner"), name = this.meta(`name:${owner}`) || "";
         const devices = this.sql.exec("SELECT DISTINCT name FROM devices WHERE seen > ? ORDER BY name", Date.now() - 30 * 86400_000).toArray().map((d) => d.name);
-        return { who: name, me: { name, ...JSON.parse(this.meta(`user:${owner}`) || "{}"), linked: device.at, devices } };
+        return { who: name, me: { name, ...JSON.parse(this.meta(`user:${owner}`) || "{}"), linked: device.at, devices }, online: this.online() };
     }
 }
 class Bad extends Error {}

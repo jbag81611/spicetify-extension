@@ -1,7 +1,7 @@
 // NAME: ivLyrics My Sync
 // AUTHOR: 지훈
 // DESCRIPTION: 디스코드로 로그인하면 ivLyrics 설정과 곡별 싱크를 PC와 폰에서 자동으로 똑같이 맞춤
-// VERSION: 1.3.0
+// VERSION: 1.4.0
 //
 // 무엇을 맞추나
 //  - PC끼리: ivLyrics "설정 내보내기"에 들어가는 것 전부 (글꼴 크기, 배경 블러, 프리셋, 불러온 가사 등)
@@ -24,7 +24,7 @@
 
     const phone = window.__jihoonPhone || null;
     const LOG = "[내 동기화]";
-    const EVERY = 60_000; // 다른 기기에서 바뀐 것을 확인하는 간격
+    const EVERY = 60_000, UNLINKED = 15_000; // 실시간 연결이 있을 때와 끊겼을 때, 놓친 것이 없는지 확인하는 간격
     const K = { token: "jihoon-sync:token", since: "jihoon-sync:since", shadow: "jihoon-sync:shadow", songs: "jihoon-sync:songs", last: "jihoon-sync:last", who: "jihoon-sync:who", me: "jihoon-sync:me" };
     const readJson = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
     const writeJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn(LOG, e); } };
@@ -52,7 +52,7 @@
         if (!token) return note;
         const at = Number(localStorage.getItem(K.last)) || 0, today = new Date().toDateString() === new Date(at).toDateString();
         const when = at ? `마지막 동기화 ${new Date(at).toLocaleString("ko-KR", today ? { hour: "numeric", minute: "2-digit" } : { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}` : note ? "" : "아직 맞춘 적 없음";
-        return [when, note].filter(Boolean).join(" · ");
+        return [when, note || (live ? "실시간 연결됨" : "")].filter(Boolean).join(" · ");
     }
     async function call(method, path, body) {
         const res = await fetch(SERVER + path, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -63,9 +63,77 @@
     }
     function forget() {
         token = "";
+        hangUp();
         for (const k of Object.values(K)) localStorage.removeItem(k);
         current = null;
     }
+
+    // ---------- 실시간 연결: 다른 기기가 바꾸면 서버가 바로 알려 줌 ----------
+    let socket = null, live = false, online = [], heard = 0, fails = 0, dialTimer = null;
+    function hangUp() {
+        clearTimeout(dialTimer);
+        const old = socket;
+        socket = null; live = false; online = [];
+        try { old?.close(); } catch (e) { /* 이미 끊김 */ }
+    }
+    function dial() {
+        clearTimeout(dialTimer);
+        if (!token || socket || (phone && document.hidden)) return;
+        let ws;
+        const lost = () => {
+            if (socket !== ws) return;
+            hangUp();
+            paint();
+            dialTimer = setTimeout(dial, Math.min(60_000, 1000 * 2 ** fails++) * (0.8 + Math.random() * 0.4));
+        };
+        try { ws = new WebSocket(`${SERVER.replace(/^http/, "ws")}/live`, ["jihoon-sync", token]); } catch (e) { console.warn(LOG, e); return; }
+        socket = ws;
+        heard = Date.now();
+        ws.onopen = () => {
+            if (socket !== ws) return;
+            live = true; heard = Date.now();
+            if (current) { current.remote = null; current.asked = 0; } // 끊긴 사이에 바뀐 것
+            soon(0);
+            paint();
+        };
+        ws.onmessage = (e) => {
+            if (socket !== ws) return;
+            heard = Date.now(); fails = 0;
+            let m = null;
+            try { m = JSON.parse(e.data); } catch (x) { return; } // "pong"
+            if (m?.rev) soon(50);
+            if (m?.song && current?.id === m.song) { current.remote = null; current.asked = 0; songTick(); }
+            if (Array.isArray(m?.online)) { online = m.online; paint(); }
+        };
+        ws.onclose = ws.onerror = lost;
+    }
+    setInterval(() => {
+        if (!token) return;
+        if (phone && document.hidden) { if (socket) hangUp(); return; }
+        if (!socket) return;
+        if (Date.now() - heard > 70_000 || socket.readyState > 1) { hangUp(); dial(); paint(); return; } // 잠자기 뒤처럼 조용히 끊긴 연결
+        if (live) try { socket.send("ping"); } catch (e) { /* 위에서 다시 이음 */ }
+    }, 25_000);
+    // 새로고침 단추: 서버에 직접 물어봐서 지금도 연동돼 있는지 확인
+    let checking = false;
+    async function check() {
+        if (checking || !token) return;
+        checking = true;
+        paint();
+        const from = Date.now();
+        fails = 0;
+        dial();
+        while (busy) await sleep(100);
+        await sync();
+        while (token && !live && Date.now() - from < 4000) await sleep(100);
+        await sleep(Math.max(0, 600 - (Date.now() - from)));
+        checking = false;
+        const ok = !!token && lastSync >= from;
+        Spicetify.showNotification?.(!token ? "연동이 풀렸어요. 다시 로그인해 주세요." : !ok ? "서버에 연결하지 못했어요. 인터넷을 확인해 주세요."
+            : live ? "연동 중이에요. 바뀌면 바로 반영돼요." : "연동 중이에요. 실시간 연결은 다시 시도하고 있어요.", !ok);
+        paint();
+    }
+
     const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
     let loginRun = 0;
     async function login() {
@@ -88,6 +156,7 @@
                 say("처음 맞추는 중이에요.");
                 Spicetify.showNotification?.("내 동기화를 연동했어요.");
                 current = null;
+                dial();
                 sync();
                 return;
             } catch (e) { /* 잠깐 끊긴 것이면 다시 물어봄 */ }
@@ -252,17 +321,18 @@
     const device = phone ? mobile : pc;
 
     // ---------- 설정 맞추기 ----------
-    let busy = false, again = false, timer = null;
+    let busy = false, again = false, timer = null, tried = 0;
     function soon(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); }
     async function sync() {
         if (!token || !device.ready()) return;
         if (busy) { again = true; return; }
         busy = true;
+        tried = Date.now();
         try {
             const first = localStorage.getItem(K.since) == null;
             const shadow = readJson(K.shadow, {});
             let since = readJson(K.since, 0), local = await device.read(), incoming = {};
-            for (let more = true; more;) { const r = await call("POST", "/sync", { since }); Object.assign(incoming, r.items); since = r.rev; more = r.more; if (r.who) localStorage.setItem(K.who, r.who); if (r.me) localStorage.setItem(K.me, JSON.stringify(r.me)); }
+            for (let more = true; more;) { const r = await call("POST", "/sync", { since }); Object.assign(incoming, r.items); since = r.rev; more = r.more; if (r.online) online = r.online; if (r.who) localStorage.setItem(K.who, r.who); if (r.me) localStorage.setItem(K.me, JSON.stringify(r.me)); }
             const apply = {};
             for (const [k, v] of Object.entries(incoming)) {
                 if (!k.startsWith("s:") && !k.startsWith(device.prefix)) continue;
@@ -303,7 +373,7 @@
             if (token) { say(`지금은 맞추지 못했어요. 곧 다시 해 볼게요. (${e?.message || e})`); console.warn(LOG, e); }
         } finally {
             busy = false;
-            if (again) { again = false; soon(1500); }
+            if (again) { again = false; soon(200); }
         }
     }
 
@@ -404,11 +474,11 @@
                 if (did.length) record(`곡별 싱크 가져옴: ${state.title || id} / ${did.join(", ")}`);
                 return;
             }
-            // 여기서 바꾼 것을 올림. 여러 번 누르는 중일 수 있어 5초 동안 그대로일 때만
+            // 여기서 바꾼 것을 올림. 여러 번 누르는 중일 수 있어 2초 동안 그대로일 때만
             if (!changed) { if (!seen && value) remember(); return; }
             const sign = `${offset}|${signOf(saved)}|${lines.length}`;
             if (now.sign !== sign) { now.sign = sign; now.changedAt = Date.now(); return; }
-            if (Date.now() - now.changedAt < 5000) return;
+            if (Date.now() - now.changedAt < 2000) return;
             const next = { ...value };
             if (lines.length >= 4 && (offset !== 0 || checked || value?.l)) next.l = { t: sung(lines, offset) };
             if (saved?.youtubeVideoId) {
@@ -429,17 +499,30 @@
 
     // ---------- 언제 ----------
     setTimeout(sync, 5000);
-    setInterval(() => { if (!document.hidden) sync(); }, EVERY);
+    setTimeout(dial, 1000);
+    setInterval(() => { if (!(phone && document.hidden) && Date.now() - tried >= (live ? EVERY : UNLINKED)) sync(); }, 5000);
     setInterval(songTick, 1000);
-    window.addEventListener("ivLyrics", (e) => { if (e.detail?.type === "config" && !busy) soon(4000); }); // 설정을 바꾸면 곧 올림
-    const back = () => { if (!document.hidden && Date.now() - lastSync > 10_000) { if (current) current.remote = null; soon(300); } };
+    // 설정을 바꾸면 바로 올림 (막대를 끄는 중이면 멈춘 뒤 한 번). 받아서 적용하는 중에 바꾼 것도 놓치지 않게 한 번 더 확인
+    const changedHere = (key) => { if (token && !PER_DEVICE.has(key) && !isPrivate(key)) soon(700); };
+    window.addEventListener("ivLyrics", (e) => { if (e.detail?.type === "config") changedHere(V + e.detail.name); });
+    if (phone) {
+        let before = "";
+        setInterval(() => { if (!token || document.hidden) return; const now = phone.exportSettings(); if (before && now !== before) soon(300); before = now; }, 1500);
+    } else (function hook() { // 화면 설정이 아닌 것(AI 모델 등)은 위의 알림이 안 와서 저장할 때 봄
+        const store = window.StorageManager;
+        if (!store?.setItem || !store.removeItem) { setTimeout(hook, 2000); return; }
+        try {
+            for (const name of ["setItem", "removeItem"]) { const old = store[name]; store[name] = function (key, ...rest) { const out = old.call(this, key, ...rest); if (String(key).startsWith("ivLyrics:")) changedHere(String(key)); return out; }; }
+        } catch (e) { console.warn(LOG, e); /* 못 바꾸면 1분마다 확인할 때 올림 */ }
+    })();
+    const back = () => { if (!document.hidden) dial(); if (!document.hidden && Date.now() - lastSync > 10_000) { if (current) current.remote = null; soon(300); } };
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", back);
     setTimeout(function wait() { if (token && !lastSync && !device.ready()) setTimeout(wait, 2000); else if (token && !lastSync) sync(); }, 7000);
 
     const who = () => (token ? localStorage.getItem(K.who) || "" : "");
     const view = () => ({ on: !!token, code, text: token ? [headline(), who(), detail()].filter(Boolean).join(" · ") : note || headline(), last: lastSync });
-    window.__ivlSync = { login, logout, sync, songTick, view, offsetFrom, sung, toLines, isPrivate, press: () => (token ? sync() : login()) };
+    window.__ivlSync = { login, logout, sync, check, live: () => live, songTick, view, offsetFrom, sung, toLines, isPrivate, press: () => (token ? check() : login()) };
 
     // ---------- PC 창 (폰은 앱의 확장 관리에 보임) ----------
     if (phone) return;
@@ -463,6 +546,11 @@
 .ivl-sync-card .btns{display:flex;flex-wrap:wrap;gap:10px}.ivl-sync-card .b{flex:1 1 220px;min-height:40px;padding:10px 16px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:8px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;color:var(--text,#fff);background:rgba(128,128,128,.14)}
 .ivl-sync-card .b:hover{background:rgba(128,128,128,.24)}.ivl-sync-card .b:focus-visible{outline:2px solid var(--text,#fff);outline-offset:2px}
 .ivl-sync-card .b.out{flex-basis:160px;border-color:rgba(239,68,68,.2);color:#f87171;background:rgba(239,68,68,.08)}.ivl-sync-card .b.out:hover{background:rgba(239,68,68,.16)}
+.ivl-sync-card .refresh{flex:none;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:8px;cursor:pointer;color:var(--text,#fff);background:rgba(128,128,128,.14)}
+.ivl-sync-card .refresh:hover{background:rgba(128,128,128,.24)}.ivl-sync-card .refresh:focus-visible{outline:2px solid var(--text,#fff);outline-offset:2px}
+.ivl-sync-card .turning svg{animation:ivl-sync-turn .8s linear infinite}@keyframes ivl-sync-turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.ivl-sync-card .turning svg{animation:none;opacity:.5}}
+.ivl-sync-card .state::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.6}.ivl-sync-card .state.on{color:var(--ok,#4ade80)}.ivl-sync-card .state.on::before{opacity:1}
+.ivl-sync-card .dev{display:flex;align-items:center;gap:10px}
 .ivl-sync-card .inner{display:grid;gap:4px;padding:14px 16px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:10px;background:rgba(128,128,128,.08);font-size:12px;color:var(--text-3,#a7a7a7)}.ivl-sync-card .inner b{font-size:15px;color:var(--text,#fff)}
 .ivl-sync button.main{color:#000;background:var(--spice-button,#1ed760)}.ivl-sync button:focus-visible{outline:2px solid var(--spice-text,#fff);outline-offset:2px}`;
     document.head.appendChild(style);
@@ -531,7 +619,7 @@
     function paintCard() {
         if (!card?.isConnected) return;
         const me = readMe(), last = Number(localStorage.getItem(K.last)) || 0, box = card.querySelector(".in");
-        const now = JSON.stringify([!!token, code, note, last, who(), me]);
+        const now = JSON.stringify([!!token, code, note, last, who(), me, live, online, checking]);
         if (now === painted && box.firstChild) return;
         painted = now;
         const hadFocus = box.contains(document.activeElement) ? document.activeElement.className : "";
@@ -555,11 +643,19 @@
         if (!token) names.append(el("p", "", "ivLyrics 설정과 곡별 싱크를 PC와 폰에서 똑같이 맞춰요."));
         else if (me.username) names.append(el("p", "", `@${me.username}`));
         top.append(photo, names);
+        if (token) {
+            const again = button(`refresh${checking ? " turning" : ""}`, "", check);
+            again.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>';
+            again.title = checking ? "확인하는 중" : "연동 상태 새로고침";
+            again.setAttribute("aria-label", again.title);
+            top.append(again);
+        }
         const parts = [top];
         if (token) {
             const times = el("div", "times");
             if (me.linked) times.append(el("span", "", `연동 시각: ${when(me.linked)}`));
             times.append(el("span", "", `마지막 동기화: ${last ? when(last) : "아직 없음"}`));
+            times.append(el("span", live ? "state on" : "state", live ? "실시간 연결됨" : "실시간 연결을 다시 잇는 중"));
             parts.push(times);
             if (note) parts.push(el("p", "note", note));
             const row = el("div", "btns");
@@ -568,7 +664,8 @@
             const names = Array.isArray(me.devices) ? me.devices.filter((d) => typeof d === "string") : [];
             if (names.length) {
                 const inner = el("div", "inner");
-                inner.append(el("span", "", "연동된 기기"), el("b", "", names.join(", ")));
+                inner.append(el("span", "", "연동된 기기"));
+                for (const d of names) { const row = el("div", "dev"); row.append(el("b", "", d), el("span", online.includes(d) ? "state on" : "state", online.includes(d) ? "지금 연결됨" : "지금은 꺼져 있음")); inner.append(row); }
                 if (!names.includes("폰")) inner.append(el("span", "", "폰 앱에서도 같은 계정으로 로그인하면 PC와 똑같이 맞춰져요."));
                 parts.push(inner);
             }
@@ -580,7 +677,7 @@
             parts.push(row);
         }
         box.replaceChildren(...parts);
-        if (hadFocus) (box.querySelector(`.${hadFocus.split(" ").pop()}`) || box.querySelector("button")).focus();
+        if (hadFocus) (box.querySelector(`.${hadFocus.split(" ").filter((c) => c !== "turning").pop()}`) || box.querySelector("button")).focus();
     }
     paint = () => { paintBox(); paintCard(); };
     setInterval(() => { placeCard(); paintCard(); }, 500);
